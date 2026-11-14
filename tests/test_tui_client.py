@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from writing_assistant.app.database import get_async_session
 from writing_assistant.app.main import app
+from writing_assistant.core import references
 from writing_assistant.tui.client import (
     ApiError,
     AuthError,
@@ -412,3 +413,7 @@ async def test_reference_library_calls(
         "indexing",
         "ready",
     )
+    # Let the background indexing finish: a thread left inside the index's
+    # native code must not outlive the test.
+    references.start_indexing(library).join(timeout=60)
+    assert (await tui_client.reference_status(library))["state"] == "ready"
