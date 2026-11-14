@@ -131,6 +131,37 @@ def test_lookup_in_a_missing_folder_is_a_note_not_an_error(tmp_path):
     assert "does not exist" in found.note
 
 
+def test_several_folders_are_searched_together(indexed_library, second_library):
+    refs.start_indexing(second_library).join(timeout=60)
+    found = _find([indexed_library, second_library], "search")
+    assert {"bridge.md", "ferry.md"} <= {s["title"] for s in found.sources}
+    assert found.note == ""
+
+
+def test_an_unusable_folder_among_several_is_named_and_the_rest_searched(
+    indexed_library, second_library, tmp_path
+):
+    found = _find([indexed_library, second_library, str(tmp_path / "nope")], "search")
+    assert found.sources[0]["title"] == "bridge.md"
+    assert "recipes: The reference library has not been indexed" in found.note
+    assert "nope: The reference library folder does not exist" in found.note
+
+
+def test_no_usable_folder_among_several_is_a_note(second_library, tmp_path):
+    found = _find([second_library, str(tmp_path / "nope")], "agent")
+    assert found.text == ""
+    assert "recipes: " in found.note
+    assert "nope: " in found.note
+
+
+def test_split_folders_takes_one_folder_per_line():
+    assert refs.split_folders(" /a/notes \n\n/b/more\r\n/a/notes\n") == [
+        "/a/notes",
+        "/b/more",
+    ]
+    assert refs.split_folders("") == []
+
+
 def test_unknown_lookup_is_refused(indexed_library):
     with pytest.raises(ValueError):
         _find(indexed_library, "telepathy")

@@ -2065,7 +2065,7 @@ async def test_reference_library_is_explained_as_unavailable(tui_app, monkeypatc
         settings = app.screen
         assert isinstance(settings, SettingsScreen)
         assert settings.query_one("#reference_lookup").disabled
-        assert settings.query_one("#reference_folder", Input).disabled
+        assert settings.query_one("#reference_folder", TextArea).disabled
         assert settings.query_one("#index-reference", Button).disabled
         shown = "\n".join(_text(s) for s in settings.query(Static))
         assert "TALKPIPE_DOCUMENT_ROOTS" in shown
@@ -2097,7 +2097,7 @@ async def test_reference_library_from_settings_to_sources_under_the_suggestion(
         settings = app.screen
         assert isinstance(settings, SettingsScreen)
         status = settings.query_one("#reference-status", Static)
-        settings.query_one("#reference_folder", Input).value = library
+        settings.query_one("#reference_folder", TextArea).load_text(library)
         settings.query_one("#reference_lookup").value = "search"
         await _settle(pilot)
         assert "Not indexed yet" in _text(status)
@@ -2147,6 +2147,57 @@ async def test_reference_library_setting_is_restored_with_the_document(tui_app):
         # A document saved before the feature has no library.
         editor._load_document_data({"title": "T", "content": "Para.", "metadata": {}})
         assert editor.metadata.get("reference_lookup", "off") == "off"
+
+
+async def test_reference_library_with_several_folders(
+    tui_app, mocker, monkeypatch, tmp_path, library, second_library
+):
+    monkeypatch.setenv("TALKPIPE_DOCUMENT_ROOTS", str(tmp_path))
+    generate = mocker.patch(
+        "writing_assistant.app.main.cb.new_paragraph", return_value="Suggestion."
+    )
+    app = tui_app
+    async with app.run_test(size=SIZE) as pilot:
+        editor = await _register_and_login(pilot, app)
+        editor.query_one("#editor", TextArea).load_text(
+            "The Larch Bridge was completed long ago."
+        )
+        await pilot.press("f3")
+        await _settle(pilot)
+        settings = app.screen
+        assert isinstance(settings, SettingsScreen)
+        status = settings.query_one("#reference-status", Static)
+        settings.query_one("#reference_lookup").value = "search"
+        await _settle(pilot)
+        assert "Enter the folder" in _text(status)
+        # Leaving the folder list checks the folders it names.
+        folders = settings.query_one("#reference_folder", TextArea)
+        folders.focus()
+        folders.load_text(f"{library}\n{second_library}\n")
+        settings.query_one("#index-reference", Button).focus()
+        await _settle(pilot)
+        # One status line per folder, each named.
+        assert "notes: Not indexed yet" in _text(status)
+        assert "recipes: Not indexed yet" in _text(status)
+
+        settings.query_one("#index-reference", Button).press()
+        for _ in range(100):
+            await pilot.pause(0.1)
+            if _text(status).count("Ready") == 2:
+                break
+        assert "notes: Ready: 2 files indexed" in _text(status)
+        assert "recipes: Ready: 1 file indexed" in _text(status)
+
+        settings.query_one("#document", Button).press()
+        await _settle(pilot)
+        assert editor.metadata["reference_folder"] == f"{library}\n{second_library}"
+        assert "library: notes +1 (search)" in _text(editor.query_one("#section-info"))
+
+        await pilot.press("f5")
+        await _settle(pilot)
+        material = generate.call_args.kwargs["reference_material"]
+        assert "completed in 1931" in material
+        assert "since 1820" in material
 
 
 def test_help_explains_the_reference_library_choices():

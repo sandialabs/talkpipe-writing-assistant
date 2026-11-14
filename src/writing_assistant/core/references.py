@@ -1,7 +1,8 @@
 """The reference library: a folder of the writer's own documents that
 suggestions can draw on.
 
-The folder is a talkpipe-vault *folder-mode* vault. ``indexFolder`` builds
+A library is one folder or several, searched together. Each folder is a
+talkpipe-vault *folder-mode* vault. ``indexFolder`` builds
 and updates its index (kept in ``<folder>/.tpvault``, the same index
 vault-server and vault-tui use), and a suggestion is preceded by a lookup
 of what the library says about the paragraph, in one of two ways:
@@ -128,6 +129,19 @@ def format_references(
     )
 
 
+def split_folders(text: str) -> list[str]:
+    """The folders a library setting names: one per line, blanks and
+    repeats dropped. This is how the interfaces store a document's library
+    (``reference_folder``) and send it to /generate-text."""
+    folders = (line.strip() for line in text.splitlines())
+    return list(dict.fromkeys(folder for folder in folders if folder))
+
+
+def folder_name(folder: str) -> str:
+    """What a folder is called in a note that has to tell folders apart."""
+    return os.path.basename(folder.rstrip("/\\")) or folder
+
+
 def library_problem(folder: str) -> str:
     """Why *folder* cannot be searched yet, as a sentence; "" when it can."""
     if not os.path.isdir(os.path.expanduser(folder)):
@@ -135,24 +149,40 @@ def library_problem(folder: str) -> str:
     if folder_index.find_index_path(folder) is None:
         return (
             "The reference library has not been indexed yet. Open Settings → "
-            "Writing Settings and choose Index Folder."
+            "Writing Settings and choose Index Folders."
         )
     return ""
 
 
 def _lookup(
     item: dict[str, Any],
-    folder: str,
+    folder: str | list[str],
     lookup: str,
     chat_source: str | None,
     chat_model: str | None,
     limit: int,
     max_iterations: int,
 ) -> References:
-    """One lookup, falling back from the agent to the plain search."""
-    problem = library_problem(folder)
-    if problem:
-        return References(note=problem)
+    """One lookup, falling back from the agent to the plain search.
+
+    Of several folders (a list), those that cannot be searched are left out
+    and named in the note; the rest are searched together.
+    """
+    if isinstance(folder, str):
+        problem = library_problem(folder)
+        if problem:
+            return References(note=problem)
+        skipped = ""
+    else:
+        problems = {path: library_problem(path) for path in folder}
+        skipped = " ".join(
+            f"{folder_name(path)}: {problem}"
+            for path, problem in problems.items()
+            if problem
+        )
+        folder = [path for path, problem in problems.items() if not problem]
+        if not folder:
+            return References(note=skipped)
     question = fillTemplate(template=QUESTION_TEMPLATE, set_as="reference_question")
     formatter = format_references(field="reference_hits", set_as="references")
     work = {**item, "title": item.get("title", ""), "text": item.get("text", "")}
@@ -179,6 +209,9 @@ def _lookup(
             outcome = found["reference_hits"]
             if not outcome.error or outcome.results:
                 references: References = found["references"]
+                references.note = " ".join(
+                    part for part in (skipped, references.note) if part
+                )
                 return references
             logger.warning("Reference agent failed: %s", outcome.error)
         except Exception:
@@ -207,7 +240,9 @@ def _lookup(
             note="The reference library could not be searched; the suggestion "
             "was made without it. Details are in the server log."
         )
-    references.note = " ".join(part for part in (fallback, references.note) if part)
+    references.note = " ".join(
+        part for part in (skipped, fallback, references.note) if part
+    )
     return references
 
 
@@ -219,7 +254,11 @@ def find_references(
         "Paragraph items: dicts with the paragraph in 'text' and, optionally, "
         "the document's 'title'",
     ],
-    folder: Annotated[str, "The reference library: a folder with a folder-mode index"],
+    folder: Annotated[
+        str | list[str],
+        "The reference library: a folder with a folder-mode index, or a list "
+        "of them to search together",
+    ],
     lookup: Annotated[
         str, "'agent' (an agent researches the library) or 'search' (one search)"
     ] = "agent",
@@ -238,14 +277,16 @@ def find_references(
     """Find what a reference library says about each paragraph.
 
     Expects dict items holding a paragraph in ``text`` (and the document's
-    ``title``). The library is a folder indexed by ``indexFolder``. With
+    ``title``). The library is a folder indexed by ``indexFolder``, or a
+    list of such folders, searched together. With
     lookup "agent" the vault's agent searches it iteratively
     (``vaultAgentSearch``); with "search", or when the agent cannot run, one
     ``vaultSearch`` is made.
 
     Emits each item with a References set on it: the passages as a prompt
     block (``text``), their ``sources``, and a ``note`` when nothing was
-    found, the folder is not indexed, or the agent fell back to the search.
+    found, a folder is not indexed (of a list, the others are still
+    searched), or the agent fell back to the search.
     It never raises for a library problem.
     """
     if lookup not in ("agent", "search"):
@@ -322,24 +363,24 @@ def library_status(folder: str) -> dict[str, Any]:
             **status,
             "state": "error",
             "message": "Indexing failed; details are in the server log. "
-            "Choose Index Folder to try again.",
+            "Choose Index Folders to try again.",
         }
     if index_path is None:
         return {
             **status,
             "state": "not_indexed",
-            "message": "Not indexed yet. Choose Index Folder to make it searchable.",
+            "message": "Not indexed yet. Choose Index Folders to make it searchable.",
         }
     if embedded < total:
         return {
             **status,
             "state": "partial",
             "message": f"{embedded} of {total} files indexed. Choose Index "
-            "Folder to finish.",
+            "Folders to finish.",
         }
     return {
         **status,
         "state": "ready",
         "message": f"Ready: {total} file{'' if total == 1 else 's'} indexed. "
-        "Choose Index Folder again after adding or changing files.",
+        "Choose Index Folders again after adding or changing files.",
     }

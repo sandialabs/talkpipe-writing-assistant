@@ -298,9 +298,10 @@ not part of a template — they come from your defaults.
 ## Reference library
 
 A document can have a **reference library**: a folder of your own notes,
-reports and source documents that **Ideas**, **Rewrite** and **Improve**
-draw on for facts and specifics. (Proofread never uses it — it must not add
-content.) The folder is indexed and searched with
+reports and source documents (or several folders, searched together) that
+**Ideas**, **Rewrite** and **Improve** draw on for facts and specifics.
+(Proofread never uses it — it must not add content.) Each folder is indexed
+and searched with
 [TalkPipe Vault](https://github.com/sandialabs/talkpipe-vault)'s folder
 mode, so a folder you already use with `vault-server` or `vault-tui` needs
 no second index.
@@ -314,16 +315,21 @@ interface: `F3`, Document tab) and choose one of three:
 | **Search the library** | The passages closest to the paragraph are looked up once and handed to the AI with your paragraph. No agent is involved, so it is quick and works with any model. |
 | **Let an agent research the library** | An AI agent runs several searches (by meaning and by keyword), reads documents where a passage looks promising, and keeps only what a second check finds relevant. More thorough, but several model calls per suggestion, and it needs a model that can call tools. If the agent cannot run with your AI source and model, the library is searched instead and the suggestion says so. |
 
-With either of the last two, enter the **Library folder** and press **Index
-Folder** once. Indexing reads the folder's documents (text, Markdown, PDF,
-Word, …) and keeps a search index in a hidden `.tpvault` folder inside it;
-the line under the field shows progress and then "Ready". Press it again
-after adding or changing files — only what changed is processed. Then
-**Save to Document**: the choice and the folder are kept with the document
-(they are not part of your defaults or of a template).
+With either of the last two, enter the **Library folders**, one per line
+(one folder is enough), and press **Index Folders** once. Indexing reads
+each folder's documents (text, Markdown, PDF, Word, …) and keeps a search
+index in a hidden `.tpvault` folder inside it; a line per folder under the
+field shows progress and then "Ready". Press it again after adding or
+changing files — only what changed is processed; the index is not updated
+on its own while you write. Then **Save to Document**: the choice and the
+folders are kept with the document (they are not part of your defaults or
+of a template). A folder that cannot be used (not indexed, missing, not
+allowed by the server) is left out and named in the note under the
+suggestion; the others are still searched.
 
 While you write, the suggestion panel shows what is in use — "No reference
-library", or the folder's name with "search" or "agent" — and each
+library", or the first folder's name (with "+1" and so on for further
+folders) and "search" or "agent" — and each
 suggestion lists the passages it drew on. When the library could not be
 used (not indexed yet, nothing relevant found, the agent fell back to a
 search), the suggestion is still made and a note under it says why.
@@ -741,7 +747,8 @@ src/writing_assistant/
   `indexFolder`, `vaultSearch` and `vaultAgentSearch`. It registers two
   TalkPipe segments of its own, usable from the pipe API and ChatterLang:
   `findReferences[folder=..., lookup="agent"|"search"]` sets what a library
-  says about a paragraph item (`text`, `title`) on it, and
+  (a folder, or in the pipe API a list of folders) says about a paragraph
+  item (`text`, `title`) on it, and
   `formatReferences` turns search hits into a prompt block and a source list
 
 ### Customizing Generation

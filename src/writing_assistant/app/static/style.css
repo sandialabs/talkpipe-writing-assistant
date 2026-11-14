@@ -2341,12 +2341,16 @@ body.dark-mode .dark-mode-toggle::after {
     color: var(--gray-500);
 }
 
-.reference-section .template-save-row {
-    margin: 4px 0 0 0;
+.reference-actions {
+    margin-top: 8px;
 }
 
-.reference-section .template-save-row input[type="text"] {
-    flex: 1;
+/* One line per library folder; each line is an .ai-connection-status. */
+.reference-status .ai-connection-status {
+    margin-top: 4px;
+    padding: 0;
+    text-align: left;
+    font-style: normal;
 }
 
 .reference-unavailable {

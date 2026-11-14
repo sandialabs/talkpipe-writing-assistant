@@ -261,11 +261,11 @@ F6/F7/Ctrl+U itself.
 
 **src/writing_assistant/core/references.py**: The reference library (a
 folder of the writer's documents, a talkpipe-vault folder-mode vault):
-- `find_references` (`findReferences` segment): paragraph item in, `References` (prompt block, sources, note) set on it; `lookup="agent"` runs the vault's `vaultAgentSearch` and falls back to `vaultSearch` (`lookup="search"`) when the agent cannot run
+- `find_references` (`findReferences` segment; `folder` is one folder or a list searched together, unusable ones named in the note): paragraph item in, `References` (prompt block, sources, note) set on it; `lookup="agent"` runs the vault's `vaultAgentSearch` and falls back to `vaultSearch` (`lookup="search"`) when the agent cannot run
 - `format_references` (`formatReferences` segment): search hits → `References`
 - `start_indexing` / `library_status`: background `indexFolder` and its state
 - A lookup never raises for a library problem: it returns a note, and `/generate-text` still generates. `REFERENCE_LOOKUPS` (`off`, `search`, `agent`) is the list both UIs choose from; `REFERENCE_MODES` excludes proofread
-- The path fence is in `app/main.py` (`_reference_folder`): the vault's `access_control.confine` over `TALKPIPE_DOCUMENT_ROOTS`; multi-user servers without roots offer no library. The setting is document metadata (`reference_lookup`, `reference_folder`), deliberately not a user default or a template field
+- The path fence is in `app/main.py` (`_reference_folder`): the vault's `access_control.confine` over `TALKPIPE_DOCUMENT_ROOTS`; multi-user servers without roots offer no library. The setting is document metadata (`reference_lookup`, and `reference_folder`: one folder per line, split by `split_folders`; `/reference/index` and `/reference/status` take one folder per call), deliberately not a user default or a template field
 - Tests use the offline hashing embedder and `library` / `indexed_library` fixtures in `tests/conftest.py`; the agent is stubbed
 
 **src/writing_assistant/core/definitions.py**: Data models:

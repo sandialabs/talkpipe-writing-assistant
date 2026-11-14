@@ -140,6 +140,42 @@ def test_search_lookup_feeds_the_library_to_the_prompt(
 
 
 @patch(NEW_PARAGRAPH, return_value="Suggestion.")
+def test_several_folders_one_per_line_are_searched_together(
+    mock_new, authenticated_client, allowed, indexed_library, second_library
+):
+    refs.start_indexing(second_library).join(timeout=60)
+    data = _generate(
+        authenticated_client,
+        generation_mode="ideas",
+        reference_lookup="search",
+        reference_folder=f"{indexed_library}\n{second_library}\n",
+    ).json()
+    assert {"bridge.md", "ferry.md"} <= {s["title"] for s in data["references"]}
+    assert data["reference_note"] == ""
+    material = mock_new.call_args.kwargs["reference_material"]
+    assert "completed in 1931" in material
+    assert "since 1820" in material
+
+
+@patch(NEW_PARAGRAPH, return_value="Suggestion.")
+def test_a_folder_the_server_refuses_among_several_is_named_in_the_note(
+    mock_new, authenticated_client, allowed, indexed_library, tmp_path
+):
+    outside = os.path.dirname(str(tmp_path))
+    data = _generate(
+        authenticated_client,
+        generation_mode="ideas",
+        reference_lookup="search",
+        reference_folder=f"{indexed_library}\n{outside}",
+    ).json()
+    assert data["references"][0]["title"] == "bridge.md"
+    assert (
+        f"{os.path.basename(outside)}: That folder is outside"
+        in (data["reference_note"])
+    )
+
+
+@patch(NEW_PARAGRAPH, return_value="Suggestion.")
 def test_agent_lookup_passes_the_users_model_to_the_agent(
     mock_new, authenticated_client, allowed, indexed_library, monkeypatch
 ):

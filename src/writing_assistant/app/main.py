@@ -712,8 +712,9 @@ def generate_text(
 ) -> dict[str, Any]:
     """Generate text for a section - requires authentication.
 
-    With a reference library (reference_folder, and reference_lookup
-    "search" or "agent") the library is consulted first; the response then
+    With a reference library (reference_folder: a folder, or several, one
+    per line; and reference_lookup "search" or "agent") the library is
+    consulted first; the response then
     lists the ``references`` the suggestion drew on and a ``reference_note``
     when the lookup did not go as asked. A library problem never fails the
     generation.
@@ -773,18 +774,29 @@ def generate_text(
                 and reference_folder.strip()
                 and generation_mode in refs.REFERENCE_MODES
             ):
-                folder, reason = _reference_folder(reference_folder)
-                if reason:
-                    references.note = reason
-                else:
+                # One folder per line. With several, a folder that may not
+                # be used is named in the note and the rest are searched.
+                paths = refs.split_folders(reference_folder)
+                checked = [(path, *_reference_folder(path)) for path in paths]
+                folders = [folder for _, folder, reason in checked if not reason]
+                # A server that offers no library says so once, not per folder.
+                refused = reference_library_unavailable() or " ".join(
+                    reason if len(paths) == 1 else f"{refs.folder_name(path)}: {reason}"
+                    for path, _, reason in checked
+                    if reason
+                )
+                if folders:
                     references = refs.find_references(
-                        folder=folder,
+                        folder=folders[0] if len(paths) == 1 else folders,
                         lookup=reference_lookup,
                         chat_source=metadata.source,
                         chat_model=metadata.model,
                     ).as_function(single_in=True, single_out=True)(
                         {"text": user_text, "title": title}
                     )["references"]
+                references.note = " ".join(
+                    part for part in (refused, references.note) if part
+                )
 
             # Passed only when there is some, so callers and tests that
             # replace new_paragraph see the call they always did.

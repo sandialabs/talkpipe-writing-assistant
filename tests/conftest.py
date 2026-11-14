@@ -216,6 +216,17 @@ def library(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def second_library(library, tmp_path):
+    """Another folder, with one note, beside ``library``; not indexed."""
+    folder = tmp_path / "recipes"
+    folder.mkdir()
+    (folder / "ferry.md").write_text(
+        "The Larch Bridge replaced a ferry that had crossed since 1820.\n"
+    )
+    return str(folder)
+
+
+@pytest.fixture
 def indexed_library(library):
     references.start_indexing(library).join(timeout=60)
     assert references.library_status(library)["state"] == "ready"

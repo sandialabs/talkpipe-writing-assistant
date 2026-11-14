@@ -9,25 +9,27 @@ release are grouped by kind rather than listed in the order they landed.
 ### Added
 
 - **Reference library.** A document can be pointed at a folder of your own
-  notes and documents, which Ideas, Rewrite and Improve then draw on for
+  notes and documents, or at several folders (one per line) that are
+  searched together, which Ideas, Rewrite and Improve then draw on for
   facts and specifics (Proofread never does). Settings → Writing Settings →
   Reference Library (the Document tab of `F3` in the terminal interface)
   offers three choices, each explained where it is made: **No reference
   library**, **Search the library** (one plain search, no agent, any model)
   and **Let an agent research the library** (an agent runs several searches,
   reads documents and keeps what is relevant; it needs a tool-calling model
-  and falls back to the search, saying so, when it cannot run). The folder
-  is indexed with **Index Folder** using TalkPipe Vault's folder mode, so it
+  and falls back to the search, saying so, when it cannot run). Each folder
+  is indexed with **Index Folders** using TalkPipe Vault's folder mode, so it
   shares its index with `vault-server` and `vault-tui`. The suggestion panel
   shows which library and mode are in use, and each suggestion lists the
   passages it drew on, or says why the library was not used; a library
-  problem never fails a suggestion. The choice and folder are saved with
-  the document. On a server with accounts the feature is off until the
+  problem never fails a suggestion, and of several folders one that cannot
+  be used is named in the note while the rest are searched. The choice and
+  folders are saved with the document. On a server with accounts the feature is off until the
   administrator sets `TALKPIPE_DOCUMENT_ROOTS` to the folders that may be
   used; `--no-login` is unrestricted.
 - API: `POST /reference/index` and `GET /reference/status` index a library
-  folder and report on it; `/generate-text` accepts `reference_folder` and
-  `reference_lookup` (`off`, `search`, `agent`) and returns `references` and
+  folder and report on it; `/generate-text` accepts `reference_folder` (a folder,
+  or several, one per line) and `reference_lookup` (`off`, `search`, `agent`) and returns `references` and
   `reference_note` beside `generated_text`; `/config` reports whether
   reference libraries are available. Requests that send neither field behave
   as before.

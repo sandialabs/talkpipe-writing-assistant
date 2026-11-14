@@ -808,16 +808,23 @@ class WritingAssistant {
     // How the document uses its reference library, as the Settings form has
     // it (like the other writing settings, a choice can be tried before it
     // is kept with Save to Document). 'off' whenever the server offers none.
+    // The library is one folder or several, one per line: `folders` lists
+    // them, `folder` is what the document stores and /generate-text takes.
     referenceSettings() {
         const checked = document.querySelector('input[name="reference_lookup"]:checked');
         const folderInput = document.getElementById('reference-folder');
         const meta = this.documentMetadata || {};
         let lookup = checked ? checked.value : (meta.reference_lookup || 'off');
-        const folder = (folderInput ? folderInput.value : (meta.reference_folder || '')).trim();
+        const text = folderInput ? folderInput.value : (meta.reference_folder || '');
+        const folders = [...new Set(text.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
         if (!this.referenceLibrary || !this.referenceLibrary.available) {
             lookup = 'off';
         }
-        return { lookup, folder };
+        return { lookup, folders, folder: folders.join('\n') };
+    }
+
+    referenceFolderName(folder) {
+        return folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder;
     }
 
     // Show the folder field only when a library is in use, say so in the
@@ -845,36 +852,58 @@ class WritingAssistant {
         }
     }
 
-    setReferenceStatus(status) {
+    // One line per status ({state, message, folder}); a line names its
+    // folder when there are several to tell apart.
+    setReferenceStatus(statuses) {
         const element = document.getElementById('reference-status');
         if (!element) return;
-        element.textContent = status.message || '';
-        const kind = { ready: 'ok', indexing: 'testing', error: 'error', missing: 'error', denied: 'error' }[status.state] || '';
-        element.className = 'ai-connection-status' + (kind ? ' ' + kind : '');
+        const list = [].concat(statuses).filter(status => status.message);
+        element.replaceChildren(...list.map(status => {
+            const line = document.createElement('div');
+            const kind = { ready: 'ok', indexing: 'testing', error: 'error', missing: 'error', denied: 'error' }[status.state] || '';
+            line.className = 'ai-connection-status' + (kind ? ' ' + kind : '');
+            line.textContent = (list.length > 1 && status.folder ? this.referenceFolderName(status.folder) + ': ' : '') + status.message;
+            line.title = status.folder || '';
+            return line;
+        }));
     }
 
-    // Ask the server where the folder stands; keeps asking while it indexes.
-    async refreshReferenceStatus() {
+    // Where one folder stands (or, with index, start indexing it). A folder
+    // the server refuses is a status line, so the others are still shown.
+    async referenceFolderStatus(folder, index = false) {
+        try {
+            let response;
+            if (index) {
+                const formData = new FormData();
+                formData.append('path', folder);
+                response = await this.authFetch('/reference/index', { method: 'POST', body: formData });
+            } else {
+                response = await this.authFetch('/reference/status?path=' + encodeURIComponent(folder));
+            }
+            const status = await response.json();
+            if (!response.ok) {
+                return { folder, state: 'denied', message: status.detail || 'This folder cannot be used.' };
+            }
+            return { ...status, folder };
+        } catch (error) {
+            console.error('Error checking the reference library:', error);
+            return { folder, state: 'error', message: 'Could not reach the server.' };
+        }
+    }
+
+    // Ask the server where the folders stand; keeps asking while any indexes.
+    async refreshReferenceStatus(index = false) {
         clearTimeout(this.referenceStatusTimer);
-        const { lookup, folder } = this.referenceSettings();
+        const { lookup, folders } = this.referenceSettings();
         this.updateReferenceIndicator();
-        if (lookup === 'off' || !folder) {
+        if (lookup === 'off' || !folders.length) {
             this.setReferenceStatus({ message: lookup === 'off' ? '' : 'Enter the folder that holds your reference documents.' });
             return;
         }
-        try {
-            const response = await this.authFetch('/reference/status?path=' + encodeURIComponent(folder));
-            const status = await response.json();
-            if (!response.ok) {
-                this.setReferenceStatus({ state: 'denied', message: status.detail || 'This folder cannot be used.' });
-                return;
-            }
-            this.setReferenceStatus(status);
-            if (status.state === 'indexing') {
-                this.referenceStatusTimer = setTimeout(() => this.refreshReferenceStatus(), 2000);
-            }
-        } catch (error) {
-            console.error('Error checking the reference library:', error);
+        const statuses = await Promise.all(folders.map(folder => this.referenceFolderStatus(folder, index)));
+        this.setReferenceStatus(statuses);
+        if (statuses.some(status => status.state === 'indexing')) {
+            this.referenceStatusTimer = setTimeout(() => this.refreshReferenceStatus(), index ? 1000 : 2000);
         }
     }
 
@@ -882,40 +911,28 @@ class WritingAssistant {
     updateReferenceIndicator() {
         const indicator = document.getElementById('reference-indicator');
         if (!indicator) return;
-        const { lookup, folder } = this.referenceSettings();
-        const name = folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+        const { lookup, folders } = this.referenceSettings();
         let text = '📚 No reference library';
-        if (lookup !== 'off' && !folder) {
+        if (lookup !== 'off' && !folders.length) {
             text = '📚 Reference library: no folder chosen';
         } else if (lookup !== 'off') {
-            text = `📚 ${name} · ${lookup}`;
+            const more = folders.length > 1 ? ` +${folders.length - 1}` : '';
+            text = `📚 ${this.referenceFolderName(folders[0])}${more} · ${lookup}`;
         }
         indicator.textContent = text;
-        indicator.classList.toggle('active', lookup !== 'off' && !!folder);
+        indicator.title = (lookup !== 'off' && folders.length ? folders.join('\n') + '\n\n' : '') +
+            'Change this in Settings → Writing Settings → Reference Library';
+        indicator.classList.toggle('active', lookup !== 'off' && folders.length > 0);
     }
 
     async indexReferenceFolder() {
-        const { folder } = this.referenceSettings();
-        if (!folder) {
+        const { folders } = this.referenceSettings();
+        if (!folders.length) {
             this.setReferenceStatus({ state: 'error', message: 'Enter the folder that holds your reference documents first.' });
             return;
         }
         this.setReferenceStatus({ state: 'indexing', message: 'Starting…' });
-        try {
-            const formData = new FormData();
-            formData.append('path', folder);
-            const response = await this.authFetch('/reference/index', { method: 'POST', body: formData });
-            const status = await response.json();
-            if (!response.ok) {
-                this.setReferenceStatus({ state: 'denied', message: status.detail || 'This folder cannot be indexed.' });
-                return;
-            }
-            this.setReferenceStatus(status);
-            this.referenceStatusTimer = setTimeout(() => this.refreshReferenceStatus(), 1000);
-        } catch (error) {
-            console.error('Error indexing the reference library:', error);
-            this.setReferenceStatus({ state: 'error', message: 'Could not reach the server to index the folder.' });
-        }
+        await this.refreshReferenceStatus(true);
     }
 
     // Under a suggestion: what the reference library contributed to it.

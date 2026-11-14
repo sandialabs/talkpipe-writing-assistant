@@ -25,7 +25,7 @@ from textual.binding import Binding, BindingType
 from textual.command import DiscoveryHit, Hit, Hits, Provider
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.document._document import Document
-from textual.events import Key, Resize
+from textual.events import DescendantBlur, Key, Resize
 from textual.screen import ModalScreen, Screen
 from textual.widgets import (
     Button,
@@ -111,16 +111,27 @@ REFERENCE_UNAVAILABLE = {
 }
 
 
+def reference_folders(text: str) -> list[str]:
+    """The folders a library setting names: one per line, blanks and
+    repeats dropped (core/references.py's split_folders, for the client)."""
+    folders = (line.strip() for line in text.splitlines())
+    return list(dict.fromkeys(folder for folder in folders if folder))
+
+
+def _folder_name(folder: str) -> str:
+    return folder.rstrip("/\\").replace("\\", "/").rsplit("/", 1)[-1] or folder
+
+
 def reference_summary(metadata: dict[str, Any]) -> str:
     """How suggestions use the reference library, in a few words."""
     lookup = metadata.get("reference_lookup") or "off"
-    folder = str(metadata.get("reference_folder") or "").rstrip("/\\")
+    folders = reference_folders(str(metadata.get("reference_folder") or ""))
     if lookup == "off":
         return "no reference library"
-    if not folder:
+    if not folders:
         return "reference library: no folder chosen"
-    name = folder.replace("\\", "/").rsplit("/", 1)[-1]
-    return f"library: {name} ({lookup})"
+    more = f" +{len(folders) - 1}" if len(folders) > 1 else ""
+    return f"library: {_folder_name(folders[0])}{more} ({lookup})"
 
 
 def references_text(section: Section) -> str:
@@ -198,8 +209,9 @@ HELP_TEXT = """\
     Search the library     the closest passages are looked up once; no agent
     Agent researches       an AI agent runs several searches and reads
                            documents; slower, needs a tool-calling model
-  Enter the folder and press Index Folder once (and again after changing
-  files). The line above the suggestion shows what is in use, and the
+  Enter the folder (or several, one per line; they are searched together)
+  and press Index Folders once (and again after changing files). The line
+  above the suggestion shows what is in use, and the
   sources a suggestion drew on are listed under it.
 
 [b]Documents[/b]
@@ -832,8 +844,8 @@ class SettingsScreen(ModalScreen[dict[str, Any] | None]):
                     yield Label("Reference library", classes="section-heading")
                     available = bool(self._reference_library.get("available"))
                     yield Static(
-                        "A folder of your own notes and documents that Ideas, "
-                        "Rewrite and Improve can draw on. With no library, "
+                        "A folder of your own notes and documents (or several "
+                        "folders) that Ideas, Rewrite and Improve can draw on. With no library, "
                         "suggestions use the document and these settings only. "
                         "Search looks the closest passages up once, with no "
                         "agent. The agent runs several searches and reads "
@@ -853,16 +865,21 @@ class SettingsScreen(ModalScreen[dict[str, Any] | None]):
                         disabled=not available,
                         id="reference_lookup",
                     )
-                    yield Label("Library folder (on the computer running the server)")
+                    yield Label(
+                        "Library folders, one per line (on the computer "
+                        "running the server)"
+                    )
+                    yield TextArea(
+                        m.get("reference_folder") or "",
+                        disabled=not available,
+                        id="reference_folder",
+                        classes="dialog-textarea small",
+                    )
                     with Horizontal(classes="form-row template-row"):
-                        yield Input(
-                            value=m.get("reference_folder") or "",
-                            placeholder="e.g., /home/me/notes",
-                            disabled=not available,
-                            id="reference_folder",
-                        )
                         yield Button(
-                            "Index Folder", id="index-reference", disabled=not available
+                            "Index Folders",
+                            id="index-reference",
+                            disabled=not available,
                         )
                     yield Static("", id="reference-status", classes="muted")
                     yield Label("Quick-access templates", classes="section-heading")
@@ -991,7 +1008,9 @@ class SettingsScreen(ModalScreen[dict[str, Any] | None]):
             "source": self._value("source"),
             "model": self._value("model"),
             "reference_lookup": self._value("reference_lookup") or "off",
-            "reference_folder": self._value("reference_folder"),
+            "reference_folder": "\n".join(
+                reference_folders(self._value("reference_folder"))
+            ),
         }
 
     # -- reference library --------------------------------------------------------
@@ -1001,7 +1020,7 @@ class SettingsScreen(ModalScreen[dict[str, Any] | None]):
             self._check_reference(index=False)
 
     @on(Select.Changed, "#reference_lookup")
-    @on(Input.Submitted, "#reference_folder")
+    @on(DescendantBlur, "#reference_folder")
     def _reference_changed(self) -> None:
         if self._value("reference_lookup") == "off":
             self.query_one("#reference-status", Static).update("")
@@ -1014,26 +1033,45 @@ class SettingsScreen(ModalScreen[dict[str, Any] | None]):
 
     @work(exclusive=True, group="reference")
     async def _check_reference(self, *, index: bool) -> None:
-        """Show where the folder stands; with *index*, index it first."""
+        """Show where each folder stands; with *index*, index them first."""
         status = self.query_one("#reference-status", Static)
-        folder = self._value("reference_folder")
-        if not folder:
+        folders = reference_folders(self._value("reference_folder"))
+        if not folders:
             status.update("Enter the folder that holds your reference documents.")
             return
         client = self._editor.client
-        try:
-            report = await (
-                client.index_reference(folder)
-                if index
-                else client.reference_status(folder)
+        reports: dict[str, dict[str, Any]] = {}
+
+        async def check(folder: str, *, start: bool) -> None:
+            # A folder the server refuses does not stop the others.
+            try:
+                reports[folder] = await (
+                    client.index_reference(folder)
+                    if start
+                    else client.reference_status(folder)
+                )
+            except ApiError as exc:
+                reports[folder] = {"state": "denied", "message": exc.message}
+
+        def show() -> None:
+            status.update(
+                "\n".join(
+                    str(report.get("message") or "")
+                    if len(folders) == 1
+                    else f"{_folder_name(folder)}: {report.get('message') or ''}"
+                    for folder, report in reports.items()
+                )
             )
-            status.update(str(report.get("message") or ""))
-            while report.get("state") == "indexing":
-                await asyncio.sleep(1)
-                report = await client.reference_status(folder)
-                status.update(str(report.get("message") or ""))
-        except ApiError as exc:
-            status.update(exc.message)
+
+        for folder in folders:
+            await check(folder, start=index)
+        show()
+        while any(r.get("state") == "indexing" for r in reports.values()):
+            await asyncio.sleep(1)
+            for folder, report in reports.items():
+                if report.get("state") == "indexing":
+                    await check(folder, start=False)
+            show()
 
     def collect_ai(self) -> dict[str, Any]:
         env_vars: dict[str, str] = {}

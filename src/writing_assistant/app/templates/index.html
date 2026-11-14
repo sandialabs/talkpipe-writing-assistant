@@ -183,7 +183,7 @@ Separate sections with blank lines. When you place your cursor in a section, sug
 
                             <div class="settings-section reference-section" id="reference-library-section">
                                 <h4>Reference Library</h4>
-                                <small class="form-help">A folder of your own notes and documents that <strong>Ideas</strong>, <strong>Rewrite</strong> and <strong>Improve</strong> can draw on for facts and specifics. Proofread never uses it. The choice is kept with this document; the sources a suggestion drew on are listed under it.</small>
+                                <small class="form-help">A folder of your own notes and documents (or several folders) that <strong>Ideas</strong>, <strong>Rewrite</strong> and <strong>Improve</strong> can draw on for facts and specifics. Proofread never uses it. The choice is kept with this document; the sources a suggestion drew on are listed under it.</small>
                                 <div class="reference-options" role="radiogroup" aria-label="Reference library">
                                     <label class="reference-option">
                                         <input type="radio" name="reference_lookup" value="off" checked>
@@ -208,13 +208,13 @@ Separate sections with blank lines. When you place your cursor in a section, sug
                                     </label>
                                 </div>
                                 <div id="reference-folder-group" class="form-group" hidden>
-                                    <label for="reference-folder">Library folder:</label>
-                                    <div class="template-save-row">
-                                        <input type="text" id="reference-folder" name="reference_folder" placeholder="e.g., /home/me/notes" autocomplete="off">
-                                        <button type="button" id="index-reference-btn" class="btn btn-secondary btn-small">📚 Index Folder</button>
+                                    <label for="reference-folder">Library folders (one per line):</label>
+                                    <textarea id="reference-folder" name="reference_folder" rows="3" placeholder="e.g., /home/me/notes&#10;/home/me/papers" autocomplete="off" spellcheck="false"></textarea>
+                                    <div class="reference-actions">
+                                        <button type="button" id="index-reference-btn" class="btn btn-secondary btn-small">📚 Index Folders</button>
                                     </div>
-                                    <div id="reference-status" class="ai-connection-status" aria-live="polite"></div>
-                                    <small class="form-help">The path is on the computer running the assistant. <strong>Index Folder</strong> reads the folder's documents and keeps a search index in a hidden <code>.tpvault</code> folder inside it (the same index TalkPipe Vault uses). Run it again after adding or changing files; only what changed is processed.</small>
+                                    <div id="reference-status" class="reference-status" aria-live="polite"></div>
+                                    <small class="form-help">The paths are on the computer running the assistant; with several folders, suggestions draw on all of them together. <strong>Index Folders</strong> reads each folder's documents and keeps a search index in a hidden <code>.tpvault</code> folder inside it (the same index TalkPipe Vault uses). Run it again after adding or changing files; only what changed is processed.</small>
                                 </div>
                                 <div id="reference-unavailable" class="reference-unavailable" hidden></div>
                             </div>
