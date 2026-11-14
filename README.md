@@ -295,6 +295,22 @@ the same list (`F4` there). A blank template field falls back to your
 saved default, as a blank document field does; AI source and model are
 not part of a template — they come from your defaults.
 
+### Working on a Word document
+
+**File → Import** accepts a Word `.docx` file as well as the assistant's
+own JSON. Each paragraph of the Word document becomes one section, so you
+work through it paragraph by paragraph like any other document. The import
+is added to your library under the file's name and opened.
+
+- Only the paragraphs of the document body are shown. Tables, headers and
+  footers, footnotes, text boxes and images are not, and headings and list
+  items appear as ordinary paragraphs.
+- The original file is stored unchanged with the document (Save As keeps it
+  with the copy; deleting the document deletes it).
+- A file with tracked changes or comments is refused: accept or reject the
+  changes and remove the comments in Word first. Macro-enabled files
+  (`.docm`) and files over 20 MB are refused too.
+
 ## Reference library
 
 A document can have a **reference library**: a folder of your own notes,
@@ -559,7 +575,9 @@ The login token is remembered in `~/.writing_assistant/tui_session.json`
 (mode 600; set `WRITING_ASSISTANT_TUI_HOME` to move it), so the next launch
 skips the login screen and reopens the last document at the section you
 were working on. `writing-assistant-tui --logout` forgets the saved
-session and starts at the login screen. Import/Export use the same JSON
+session and starts at the login screen. Import also takes the path of a
+Word `.docx` file (see [Working on a Word document](#working-on-a-word-document)).
+Import/Export use the same JSON
 document format as the web UI, so files move between the two freely:
 Export writes that JSON to the path you give (the default is the document's
 library name in the directory you started the TUI from), and the text
@@ -691,6 +709,7 @@ Documents are stored in an SQLite database with multi-user isolation:
 - Snapshots on demand (File → Create snapshot); the 10 most recent are kept per document
 - User-specific preferences (AI settings, writing style, etc.)
 - Cascade deletion (removing a user deletes all their documents)
+- A document imported from Word keeps the original `.docx` (up to 20 MB) in the database
 
 **Backup:** Simply copy the database file to create a backup. The database can be moved to a different location using the `--db-path` option.
 

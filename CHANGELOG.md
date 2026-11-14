@@ -35,7 +35,12 @@ release are grouped by kind rather than listed in the order they landed.
   as before.
 - TalkPipe segments `findReferences` and `formatReferences`, registered
   through entry points, for using the reference lookup in other pipelines.
-
+- A Word document can be imported: **File → Import** (web UI and terminal
+  interface) accepts a `.docx` file, adds it to the library and opens it
+  with one section per paragraph of the document body. The original file is
+  stored unchanged with the document. Files with tracked changes or
+  comments, macro-enabled files and files over 20 MB are refused with the
+  reason.
 - `writing-assistant --no-login` starts the assistant for a single person on
   this machine: no accounts and no login page, the browser opens straight on
   the editor. It uses a database of its own

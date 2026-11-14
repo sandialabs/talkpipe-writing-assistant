@@ -264,19 +264,34 @@ class WritingAssistantClient:
         return document if isinstance(document, dict) else {}
 
     async def save_document(
-        self, filename: str, document: dict[str, Any], *, save_as: bool = False
+        self,
+        filename: str,
+        document: dict[str, Any],
+        *,
+        save_as: bool = False,
+        copy_source_from: str | None = None,
     ) -> str:
-        """Save ``document`` under ``filename``; returns the server's message."""
+        """Save ``document`` under ``filename``; returns the server's message.
+
+        On Save As, ``copy_source_from`` is the library name the document had
+        until now, so the copy keeps the Word file it was imported from.
+        """
         endpoint = "/documents/save-as" if save_as else "/documents/save"
+        form = {"filename": filename, "document_data": json.dumps(document)}
+        if save_as and copy_source_from:
+            form["copy_source_from"] = copy_source_from
         data = self._check_status(
-            await self._json(
-                "POST",
-                endpoint,
-                data={"filename": filename, "document_data": json.dumps(document)},
-            ),
+            await self._json("POST", endpoint, data=form),
             "Failed to save document",
         )
         return str(data.get("message") or "Saved")
+
+    async def import_docx(self, name: str, data: bytes) -> str:
+        """Upload a Word file; returns the library name of the new document."""
+        reply = await self._json(
+            "POST", "/documents/import-docx", files={"file": (name, data)}
+        )
+        return str(reply["filename"])
 
     async def delete_document(self, filename: str) -> str:
         data = self._check_status(

@@ -2823,6 +2823,10 @@ undo() {
             // Always include filename - use existing filename for regular save or provided filename for save-as/first save
             const saveFilename = isSaveAs || !this.currentFilename ? filename : this.currentFilename;
             formData.append('filename', saveFilename);
+            if (isSaveAs && this.currentFilename) {
+                // The copy keeps the Word file this document was imported from
+                formData.append('copy_source_from', this.currentFilename);
+            }
 
             // Always send the document data
             formData.append('document_data', JSON.stringify(documentData));
@@ -3040,8 +3044,14 @@ undo() {
             return;
         }
 
+        if (file.name.toLowerCase().endsWith('.docx')) {
+            await this.importWordDocument(file);
+            event.target.value = '';
+            return;
+        }
+
         if (!file.name.endsWith('.json')) {
-            this.showMessage('Please select a JSON file', 'error');
+            this.showMessage('Please select a JSON or Word (.docx) file', 'error');
             event.target.value = '';
             return;
         }
@@ -3088,6 +3098,28 @@ undo() {
             console.error('Error importing document:', error);
             this.showMessage('Error importing document. Please check the file format.', 'error');
             event.target.value = '';
+        }
+    }
+
+    // A Word file is stored on the server (the original is kept for the Word
+    // export) and opened from the library, one section per paragraph.
+    async importWordDocument(file) {
+        try {
+            const formData = new FormData();
+            formData.append('file', file);
+            const response = await this.authFetch('/documents/import-docx', {
+                method: 'POST',
+                body: formData
+            });
+            const result = await response.json();
+            if (!response.ok) {
+                this.showMessage(result.detail || 'Error importing the Word document', 'error');
+                return;
+            }
+            await this.loadDocumentFromServer(result.filename);
+        } catch (error) {
+            console.error('Error importing Word document:', error);
+            this.showMessage('Error importing the Word document', 'error');
         }
     }
 
