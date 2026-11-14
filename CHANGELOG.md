@@ -8,6 +8,32 @@ release are grouped by kind rather than listed in the order they landed.
 
 ### Added
 
+- **Reference library.** A document can be pointed at a folder of your own
+  notes and documents, which Ideas, Rewrite and Improve then draw on for
+  facts and specifics (Proofread never does). Settings → Writing Settings →
+  Reference Library (the Document tab of `F3` in the terminal interface)
+  offers three choices, each explained where it is made: **No reference
+  library**, **Search the library** (one plain search, no agent, any model)
+  and **Let an agent research the library** (an agent runs several searches,
+  reads documents and keeps what is relevant; it needs a tool-calling model
+  and falls back to the search, saying so, when it cannot run). The folder
+  is indexed with **Index Folder** using TalkPipe Vault's folder mode, so it
+  shares its index with `vault-server` and `vault-tui`. The suggestion panel
+  shows which library and mode are in use, and each suggestion lists the
+  passages it drew on, or says why the library was not used; a library
+  problem never fails a suggestion. The choice and folder are saved with
+  the document. On a server with accounts the feature is off until the
+  administrator sets `TALKPIPE_DOCUMENT_ROOTS` to the folders that may be
+  used; `--no-login` is unrestricted.
+- API: `POST /reference/index` and `GET /reference/status` index a library
+  folder and report on it; `/generate-text` accepts `reference_folder` and
+  `reference_lookup` (`off`, `search`, `agent`) and returns `references` and
+  `reference_note` beside `generated_text`; `/config` reports whether
+  reference libraries are available. Requests that send neither field behave
+  as before.
+- TalkPipe segments `findReferences` and `formatReferences`, registered
+  through entry points, for using the reference lookup in other pipelines.
+
 - `writing-assistant --no-login` starts the assistant for a single person on
   this machine: no accounts and no login page, the browser opens straight on
   the editor. It uses a database of its own
@@ -17,6 +43,23 @@ release are grouped by kind rather than listed in the order they landed.
   screen against such a server, and `/health` reports the mode so that a
   second launch in the other mode starts its own server instead of opening
   the running one.
+
+### Changed
+
+- `/generate-text` now runs in a worker thread, so a slow model (or an
+  agent's several calls) no longer stalls every other request while it
+  generates.
+
+### Dependencies
+
+- New dependency `talkpipe-vault` (1.3.0 or later), which brings
+  `talkpipe-agents`; the installed TalkPipe is therefore 1.2.0 or later.
+- `safety` and the floors that existed only for it (Authlib, joserfc, nltk)
+  are no longer in the `dev` and `security` extras: every safety release
+  requires `filelock<4.0`, below the 4.2.1 that talkpipe-vault requires, so
+  the two cannot be installed together. Run safety in an environment of its
+  own, as CI already does. The `[tool.uv]` filelock override is gone for the
+  same reason.
 
 ### Build and CI
 

@@ -219,6 +219,32 @@ of the account running the server. Cloud keys (`OPENAI_API_KEY`,
 `~/.talkpipe.toml`, which the provider SDKs do not read. The README's [LLM providers](README.md#llm-providers) section
 lists every source and variable.
 
+## Reference Libraries
+
+A reference library is a folder on the **server** whose documents
+suggestions can draw on (README, [Reference library](README.md#reference-library)).
+Because the server reads that folder on a user's behalf, the feature is
+**off on a server with accounts** until you name the folders that may be
+used:
+
+```bash
+export TALKPIPE_DOCUMENT_ROOTS=/srv/reference:/srv/more   # ':'-separated
+writing-assistant --host 0.0.0.0
+```
+
+- Every account can then index and search any folder under those roots;
+  there is no per-user separation, so put only material all users may read
+  there. Paths are resolved (symlinks followed) before the check, so a link
+  that points outside a root is refused.
+- Indexing writes a hidden `.tpvault` folder inside the library folder, so
+  the server needs write access to it. If you also set `TALKPIPE_VAULT_ROOT`,
+  indexes are kept under that directory instead.
+- The embedding model used for indexing is the server's
+  (`TALKPIPE_EMBEDDING_SOURCE` / `TALKPIPE_EMBEDDING_MODEL`; by default a
+  small local model downloaded on first use), not a user's AI Settings.
+- `writing-assistant --no-login` is not restricted: its one local user
+  already has the machine's files.
+
 ## Common Tasks
 
 ### Creating the First Admin User

@@ -9,6 +9,7 @@ menu (F2), the Settings dialog (F3), or a key binding listed in the footer.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import sys
@@ -95,6 +96,47 @@ DEFAULT_METADATA: dict[str, Any] = {
     "source": "",
     "model": "",
 }
+# How a document uses its reference library (a folder of the writer's own
+# documents on the server). The document's own: never a saved default and
+# not part of a template. Values are core/references.py's REFERENCE_LOOKUPS.
+REFERENCE_LOOKUPS = [
+    ("No reference library", "off"),
+    ("Search the library (no agent)", "search"),
+    ("Agent researches the library", "agent"),
+]
+REFERENCE_DEFAULTS: dict[str, Any] = {"reference_lookup": "off", "reference_folder": ""}
+REFERENCE_UNAVAILABLE = {
+    "available": False,
+    "reason": "This server does not offer reference libraries.",
+}
+
+
+def reference_summary(metadata: dict[str, Any]) -> str:
+    """How suggestions use the reference library, in a few words."""
+    lookup = metadata.get("reference_lookup") or "off"
+    folder = str(metadata.get("reference_folder") or "").rstrip("/\\")
+    if lookup == "off":
+        return "no reference library"
+    if not folder:
+        return "reference library: no folder chosen"
+    name = folder.replace("\\", "/").rsplit("/", 1)[-1]
+    return f"library: {name} ({lookup})"
+
+
+def references_text(section: Section) -> str:
+    """What the reference library contributed to a section's suggestion."""
+    lines: list[str] = []
+    if section.reference_note:
+        lines.append(section.reference_note)
+    if section.references:
+        lines.append("Drew on the reference library:")
+        lines.extend(
+            f"  {number}. {source.get('title') or 'untitled'}"
+            for number, source in enumerate(section.references, 1)
+        )
+    return "\n".join(lines)
+
+
 # The fields a quick-access template stores: the writing settings, not the
 # AI source/model (those say where to generate, not how to write).
 TEMPLATE_KEYS = (
@@ -149,6 +191,17 @@ HELP_TEXT = """\
   A suggestion requested while another is still generating is queued and
   runs next; the panel says "Queued" for that section meanwhile.
 
+[b]Reference library[/b] (Settings → Document)
+  A folder of your own notes and documents, on the computer running the
+  server, that Ideas, Rewrite and Improve can draw on. Choose one of:
+    No reference library   suggestions use the document and settings only
+    Search the library     the closest passages are looked up once; no agent
+    Agent researches       an AI agent runs several searches and reads
+                           documents; slower, needs a tool-calling model
+  Enter the folder and press Index Folder once (and again after changing
+  files). The line above the suggestion shows what is in use, and the
+  sources a suggestion drew on are listed under it.
+
 [b]Documents[/b]
   F2      File menu: New, Save, Save As, Open, Delete, Create snapshot,
           Revert to snapshot, Import, Export, Copy, Account (email,
@@ -158,7 +211,8 @@ HELP_TEXT = """\
   Ctrl+N  New (a title and optional outline; Ctrl+S then stores it in
           your library)
   F3      Settings: writing style, tone, audience, context, directive,
-          word limit; AI source/model, connection, environment variables
+          word limit; reference library; AI source/model, connection,
+          environment variables
   F4      Templates: start a new document from a saved set of writing
           settings (an "Email" template, say). The open document is saved
           first when it has a name; otherwise you are asked. Create
@@ -700,8 +754,10 @@ class SettingsScreen(ModalScreen[dict[str, Any] | None]):
         allow_custom_env_vars: bool,
         editor: EditorScreen,
         templates: list[dict[str, Any]] | None = None,
+        reference_library: dict[str, Any] | None = None,
     ) -> None:
         super().__init__()
+        self._reference_library = dict(reference_library or REFERENCE_UNAVAILABLE)
         self._metadata = dict(metadata)
         self._ai = dict(ai)
         self._allow_custom_env_vars = allow_custom_env_vars
@@ -773,6 +829,42 @@ class SettingsScreen(ModalScreen[dict[str, Any] | None]):
                         id="word_limit",
                         type="integer",
                     )
+                    yield Label("Reference library", classes="section-heading")
+                    available = bool(self._reference_library.get("available"))
+                    yield Static(
+                        "A folder of your own notes and documents that Ideas, "
+                        "Rewrite and Improve can draw on. With no library, "
+                        "suggestions use the document and these settings only. "
+                        "Search looks the closest passages up once, with no "
+                        "agent. The agent runs several searches and reads "
+                        "documents: more thorough, slower, and it needs a model "
+                        "that can call tools (otherwise the library is searched "
+                        "instead)."
+                        if available
+                        else str(self._reference_library.get("reason") or ""),
+                        classes="muted",
+                    )
+                    yield Select(
+                        REFERENCE_LOOKUPS,
+                        value=(m.get("reference_lookup") or "off")
+                        if available
+                        else "off",
+                        allow_blank=False,
+                        disabled=not available,
+                        id="reference_lookup",
+                    )
+                    yield Label("Library folder (on the computer running the server)")
+                    with Horizontal(classes="form-row template-row"):
+                        yield Input(
+                            value=m.get("reference_folder") or "",
+                            placeholder="e.g., /home/me/notes",
+                            disabled=not available,
+                            id="reference_folder",
+                        )
+                        yield Button(
+                            "Index Folder", id="index-reference", disabled=not available
+                        )
+                    yield Static("", id="reference-status", classes="muted")
                     yield Label("Quick-access templates", classes="section-heading")
                     yield Static(
                         "Apply a template to fill in the fields above, or save "
@@ -898,7 +990,50 @@ class SettingsScreen(ModalScreen[dict[str, Any] | None]):
             "word_limit": word_limit,
             "source": self._value("source"),
             "model": self._value("model"),
+            "reference_lookup": self._value("reference_lookup") or "off",
+            "reference_folder": self._value("reference_folder"),
         }
+
+    # -- reference library --------------------------------------------------------
+
+    def on_mount(self) -> None:
+        if self._value("reference_lookup") != "off":
+            self._check_reference(index=False)
+
+    @on(Select.Changed, "#reference_lookup")
+    @on(Input.Submitted, "#reference_folder")
+    def _reference_changed(self) -> None:
+        if self._value("reference_lookup") == "off":
+            self.query_one("#reference-status", Static).update("")
+        else:
+            self._check_reference(index=False)
+
+    @on(Button.Pressed, "#index-reference")
+    def _index_reference_pressed(self) -> None:
+        self._check_reference(index=True)
+
+    @work(exclusive=True, group="reference")
+    async def _check_reference(self, *, index: bool) -> None:
+        """Show where the folder stands; with *index*, index it first."""
+        status = self.query_one("#reference-status", Static)
+        folder = self._value("reference_folder")
+        if not folder:
+            status.update("Enter the folder that holds your reference documents.")
+            return
+        client = self._editor.client
+        try:
+            report = await (
+                client.index_reference(folder)
+                if index
+                else client.reference_status(folder)
+            )
+            status.update(str(report.get("message") or ""))
+            while report.get("state") == "indexing":
+                await asyncio.sleep(1)
+                report = await client.reference_status(folder)
+                status.update(str(report.get("message") or ""))
+        except ApiError as exc:
+            status.update(exc.message)
 
     def collect_ai(self) -> dict[str, Any]:
         env_vars: dict[str, str] = {}
@@ -1329,6 +1464,8 @@ class EditorScreen(Screen[None]):
         # The user's quick-access templates, as the server last listed them.
         self.templates: list[dict[str, Any]] = []
         self.allow_custom_env_vars = True
+        # Whether the server offers reference libraries, and why not.
+        self.reference_library: dict[str, Any] = dict(REFERENCE_UNAVAILABLE)
         self.dirty = False
         # Title/text as of the last load or save. TextArea.Changed is
         # delivered after load_text() returns, so the dirty flag is derived
@@ -1439,6 +1576,9 @@ class EditorScreen(Screen[None]):
         try:
             config = await self.client.server_config()
             self.allow_custom_env_vars = bool(config.get("allow_custom_env_vars", True))
+            reference_library = config.get("reference_library")
+            if isinstance(reference_library, dict):
+                self.reference_library = reference_library
         except ApiError as exc:
             self.notify(exc.message, severity="warning")
         try:
@@ -1592,7 +1732,7 @@ class EditorScreen(Screen[None]):
             metadata = data.get("metadata")
             self.metadata = dict(self.defaults)
             if isinstance(metadata, dict):
-                for key in DEFAULT_METADATA:
+                for key in (*DEFAULT_METADATA, *REFERENCE_DEFAULTS):
                     if key in metadata and metadata[key] not in (None, ""):
                         self.metadata[key] = metadata[key]
         finally:
@@ -1647,6 +1787,8 @@ class EditorScreen(Screen[None]):
             self.current_index,
             section.generated_text,
             self._generation_state(section),
+            references_text(section),
+            reference_summary(self.metadata),
         )
 
     def _render_panel(self) -> None:
@@ -1676,7 +1818,10 @@ class EditorScreen(Screen[None]):
             use_button.disabled = True
             return
         section = self.sections[self.current_index]
-        info.update(f"Section {self.current_index + 1} of {count}")
+        info.update(
+            f"Section {self.current_index + 1} of {count} · "
+            f"{reference_summary(self.metadata)}"
+        )
         # The status belongs to the section under the cursor, not to whatever
         # request happens to be running for some other section.
         state = self._generation_state(section)
@@ -1695,7 +1840,12 @@ class EditorScreen(Screen[None]):
             return
         status.update("")
         if section.generated_text:
-            text.update(section.generated_text)
+            sources = references_text(section)
+            text.update(
+                f"{section.generated_text}\n\n{sources}"
+                if sources
+                else section.generated_text
+            )
             use_button.disabled = False
         else:
             text.update(
@@ -1757,6 +1907,9 @@ class EditorScreen(Screen[None]):
             "source": self.metadata.get("source") or self.ai.get("source") or "",
             "model": self.metadata.get("model") or self.ai.get("model") or "",
         }
+        if self.reference_library.get("available"):
+            fields["reference_lookup"] = self.metadata.get("reference_lookup") or "off"
+            fields["reference_folder"] = self.metadata.get("reference_folder") or ""
         if self.allow_custom_env_vars:
             fields["environment_variables"] = json.dumps(
                 self.ai.get("environment_variables") or {}
@@ -1778,9 +1931,10 @@ class EditorScreen(Screen[None]):
         self._active = (mode, section)
         self._update_current_section()
         try:
-            generated = await self.client.generate_text(
+            result = await self.client.generate_suggestion(
                 self._generation_fields(mode, index)
             )
+            generated = result["generated_text"]
         except AuthError:
             self._active = None
             self._queue.clear()
@@ -1803,6 +1957,8 @@ class EditorScreen(Screen[None]):
                 target.generated_text = generated
                 target.original_text = target.text
                 target.mode = mode
+                target.references = result["references"]
+                target.reference_note = result["reference_note"]
                 self._mark_dirty()
         self._update_current_section()
         if error and self._section_index(section) == self.current_index:
@@ -2452,6 +2608,7 @@ class EditorScreen(Screen[None]):
                 allow_custom_env_vars=self.allow_custom_env_vars,
                 editor=self,
                 templates=self.templates,
+                reference_library=self.reference_library,
             )
         )
         if result is None:
@@ -2462,6 +2619,8 @@ class EditorScreen(Screen[None]):
         if action in ("document", "default"):
             self.metadata = new_metadata
             self._mark_dirty()
+            # The panel says which reference library suggestions draw on.
+            self._render_panel()
             if action == "document":
                 self.notify("Settings saved to this document.")
         if action in ("default", "ai"):

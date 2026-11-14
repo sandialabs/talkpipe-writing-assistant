@@ -382,3 +382,33 @@ async def test_connect_error_mentions_standalone(tmp_path):
     finally:
         await client.aclose()
     assert "--standalone" in excinfo.value.message
+
+
+async def test_generate_suggestion_carries_references(
+    tui_client: WritingAssistantClient, mocker
+):
+    await tui_client.register("tui@example.com", "a-strong-password")
+    await tui_client.login("tui@example.com", "a-strong-password")
+    mocker.patch("writing_assistant.app.main.cb.new_paragraph", return_value="text")
+    result = await tui_client.generate_suggestion(
+        {"user_text": "x", "generation_mode": "ideas"}
+    )
+    assert result == {"generated_text": "text", "references": [], "reference_note": ""}
+
+
+async def test_reference_library_calls(
+    tui_client: WritingAssistantClient, monkeypatch, tmp_path, library
+):
+    await tui_client.register("tui@example.com", "a-strong-password")
+    await tui_client.login("tui@example.com", "a-strong-password")
+    monkeypatch.delenv("TALKPIPE_DOCUMENT_ROOTS", raising=False)
+    with pytest.raises(ApiError) as refused:
+        await tui_client.reference_status(library)
+    assert "turned off" in refused.value.message
+
+    monkeypatch.setenv("TALKPIPE_DOCUMENT_ROOTS", str(tmp_path))
+    assert (await tui_client.reference_status(library))["state"] == "not_indexed"
+    assert (await tui_client.index_reference(library))["state"] in (
+        "indexing",
+        "ready",
+    )

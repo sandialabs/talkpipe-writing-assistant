@@ -121,6 +121,8 @@ class WritingAssistant {
             const response = await this.authFetch('/config');
             const config = await response.json();
             this.allowCustomEnvVars = config.allow_custom_env_vars;
+            this.referenceLibrary = config.reference_library || { available: false, reason: '' };
+            this.updateReferenceUI();
             console.log('Server config loaded:', config);
         } catch (error) {
             console.error('Error loading server config:', error);
@@ -282,6 +284,18 @@ class WritingAssistant {
 
         closeSettingsBtn?.addEventListener('click', () => this.hideSettingsModal());
         saveToDocumentBtn?.addEventListener('click', () => this.saveToDocument());
+
+        // Reference library (Writing Settings)
+        document.querySelectorAll('input[name="reference_lookup"]').forEach(radio => {
+            radio.addEventListener('change', () => this.updateReferenceUI());
+        });
+        document.getElementById('reference-folder')?.addEventListener('change', () => this.refreshReferenceStatus());
+        document.getElementById('index-reference-btn')?.addEventListener('click', () => this.indexReferenceFolder());
+        document.getElementById('reference-indicator')?.addEventListener('click', () => {
+            this.showSettingsModal();
+            this.switchSettingsTab('metadata');
+            document.getElementById('reference-library-section')?.scrollIntoView({ block: 'nearest' });
+        });
         saveAsDefaultBtn?.addEventListener('click', () => this.saveAsDefault());
         resetMetadataBtn?.addEventListener('click', () => this.resetMetadata());
         saveGenerationSettingsBtn?.addEventListener('click', () => this.saveGenerationSettings());
@@ -712,6 +726,8 @@ class WritingAssistant {
                 if (matchingOldSectionIndex !== -1) {
                     const matchingOldSection = oldSections[matchingOldSectionIndex];
                     newSection.generated_text = matchingOldSection.generated_text;
+                    newSection.references = matchingOldSection.references || [];
+                    newSection.reference_note = matchingOldSection.reference_note || '';
                     // Also preserve the original text so we continue comparing against it
                     newSection.original_text = matchingOldSection.original_text || matchingOldSection.text;
                     // Mark this old section as matched so it won't be reused for other new sections
@@ -767,6 +783,7 @@ class WritingAssistant {
             modeButtons.forEach(btn => btn.disabled = true);
             useSuggestionBtn.disabled = true;
             infoElement.textContent = 'No section selected';
+            this.renderSuggestionReferences(null);
         } else {
             const currentSection = this.sections[this.currentSectionIndex];
             const sectionNum = this.currentSectionIndex + 1;
@@ -782,6 +799,158 @@ class WritingAssistant {
                 suggestionText.textContent = 'Click a mode button above (Ideas, Rewrite, Improve, Proofread) to get AI suggestions for this section.';
                 useSuggestionBtn.disabled = true;
             }
+            this.renderSuggestionReferences(currentSection.generated_text ? currentSection : null);
+        }
+    }
+
+    // ---- Reference library -------------------------------------------------
+
+    // How the document uses its reference library, as the Settings form has
+    // it (like the other writing settings, a choice can be tried before it
+    // is kept with Save to Document). 'off' whenever the server offers none.
+    referenceSettings() {
+        const checked = document.querySelector('input[name="reference_lookup"]:checked');
+        const folderInput = document.getElementById('reference-folder');
+        const meta = this.documentMetadata || {};
+        let lookup = checked ? checked.value : (meta.reference_lookup || 'off');
+        const folder = (folderInput ? folderInput.value : (meta.reference_folder || '')).trim();
+        if (!this.referenceLibrary || !this.referenceLibrary.available) {
+            lookup = 'off';
+        }
+        return { lookup, folder };
+    }
+
+    // Show the folder field only when a library is in use, say so in the
+    // suggestion panel, and explain a server that offers no libraries.
+    updateReferenceUI() {
+        const available = !!(this.referenceLibrary && this.referenceLibrary.available);
+        const radios = document.querySelectorAll('input[name="reference_lookup"]');
+        radios.forEach(radio => {
+            radio.disabled = !available && radio.value !== 'off';
+        });
+        const unavailable = document.getElementById('reference-unavailable');
+        if (unavailable) {
+            unavailable.hidden = available;
+            unavailable.textContent = available ? '' :
+                ((this.referenceLibrary && this.referenceLibrary.reason) || 'Reference libraries are not available on this server.');
+        }
+        const { lookup } = this.referenceSettings();
+        const folderGroup = document.getElementById('reference-folder-group');
+        if (folderGroup) {
+            folderGroup.hidden = lookup === 'off';
+        }
+        this.updateReferenceIndicator();
+        if (lookup !== 'off') {
+            this.refreshReferenceStatus();
+        }
+    }
+
+    setReferenceStatus(status) {
+        const element = document.getElementById('reference-status');
+        if (!element) return;
+        element.textContent = status.message || '';
+        const kind = { ready: 'ok', indexing: 'testing', error: 'error', missing: 'error', denied: 'error' }[status.state] || '';
+        element.className = 'ai-connection-status' + (kind ? ' ' + kind : '');
+    }
+
+    // Ask the server where the folder stands; keeps asking while it indexes.
+    async refreshReferenceStatus() {
+        clearTimeout(this.referenceStatusTimer);
+        const { lookup, folder } = this.referenceSettings();
+        this.updateReferenceIndicator();
+        if (lookup === 'off' || !folder) {
+            this.setReferenceStatus({ message: lookup === 'off' ? '' : 'Enter the folder that holds your reference documents.' });
+            return;
+        }
+        try {
+            const response = await this.authFetch('/reference/status?path=' + encodeURIComponent(folder));
+            const status = await response.json();
+            if (!response.ok) {
+                this.setReferenceStatus({ state: 'denied', message: status.detail || 'This folder cannot be used.' });
+                return;
+            }
+            this.setReferenceStatus(status);
+            if (status.state === 'indexing') {
+                this.referenceStatusTimer = setTimeout(() => this.refreshReferenceStatus(), 2000);
+            }
+        } catch (error) {
+            console.error('Error checking the reference library:', error);
+        }
+    }
+
+    // The suggestion panel's reminder of what suggestions draw on.
+    updateReferenceIndicator() {
+        const indicator = document.getElementById('reference-indicator');
+        if (!indicator) return;
+        const { lookup, folder } = this.referenceSettings();
+        const name = folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+        let text = '📚 No reference library';
+        if (lookup !== 'off' && !folder) {
+            text = '📚 Reference library: no folder chosen';
+        } else if (lookup !== 'off') {
+            text = `📚 ${name} · ${lookup}`;
+        }
+        indicator.textContent = text;
+        indicator.classList.toggle('active', lookup !== 'off' && !!folder);
+    }
+
+    async indexReferenceFolder() {
+        const { folder } = this.referenceSettings();
+        if (!folder) {
+            this.setReferenceStatus({ state: 'error', message: 'Enter the folder that holds your reference documents first.' });
+            return;
+        }
+        this.setReferenceStatus({ state: 'indexing', message: 'Starting…' });
+        try {
+            const formData = new FormData();
+            formData.append('path', folder);
+            const response = await this.authFetch('/reference/index', { method: 'POST', body: formData });
+            const status = await response.json();
+            if (!response.ok) {
+                this.setReferenceStatus({ state: 'denied', message: status.detail || 'This folder cannot be indexed.' });
+                return;
+            }
+            this.setReferenceStatus(status);
+            this.referenceStatusTimer = setTimeout(() => this.refreshReferenceStatus(), 1000);
+        } catch (error) {
+            console.error('Error indexing the reference library:', error);
+            this.setReferenceStatus({ state: 'error', message: 'Could not reach the server to index the folder.' });
+        }
+    }
+
+    // Under a suggestion: what the reference library contributed to it.
+    renderSuggestionReferences(section) {
+        const container = document.getElementById('suggestion-references');
+        if (!container) return;
+        container.replaceChildren();
+        const sources = (section && section.references) || [];
+        const note = (section && section.reference_note) || '';
+        container.hidden = !sources.length && !note;
+        if (note) {
+            const p = document.createElement('p');
+            p.className = 'reference-note';
+            p.textContent = '📚 ' + note;
+            container.appendChild(p);
+        }
+        if (sources.length) {
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = `📚 Drew on ${sources.length} passage${sources.length === 1 ? '' : 's'} from the reference library`;
+            details.appendChild(summary);
+            const list = document.createElement('ol');
+            sources.forEach(source => {
+                const item = document.createElement('li');
+                const title = document.createElement('strong');
+                title.textContent = source.title || 'untitled';
+                title.title = source.source || '';
+                const snippet = document.createElement('span');
+                snippet.className = 'reference-snippet';
+                snippet.textContent = source.snippet || '';
+                item.append(title, snippet);
+                list.appendChild(item);
+            });
+            details.appendChild(list);
+            container.appendChild(details);
         }
     }
 
@@ -852,6 +1021,10 @@ class WritingAssistant {
                 formData.append('environment_variables', '{}');
             }
 
+            const reference = this.referenceSettings();
+            formData.append('reference_lookup', reference.lookup);
+            formData.append('reference_folder', reference.folder);
+
             const response = await this.authFetch('/generate-text', {
                 method: 'POST',
                 body: formData
@@ -861,6 +1034,8 @@ class WritingAssistant {
 
             if (result.generated_text) {
                 currentSection.generated_text = result.generated_text;
+                currentSection.references = result.references || [];
+                currentSection.reference_note = result.reference_note || '';
                 // Store the original text that the suggestion was generated for
                 currentSection.original_text = currentSection.text;
                 this.updateSuggestionPanel();
@@ -1423,9 +1598,12 @@ class WritingAssistant {
             generation_directive: document.getElementById('generation-directive').value,
             word_limit: document.getElementById('word-limit').value || null
         };
+        const reference = this.referenceSettings();
 
         // Update the document's metadata only
         this.documentMetadata = {
+            reference_lookup: reference.lookup,
+            reference_folder: reference.folder,
             writing_style: metadata.writing_style,
             target_audience: metadata.target_audience,
             tone: metadata.tone,
@@ -1681,6 +1859,17 @@ class WritingAssistant {
             }
         });
 
+        // The reference library is the document's own: no saved default.
+        const lookup = this.documentMetadata?.reference_lookup || 'off';
+        document.querySelectorAll('input[name="reference_lookup"]').forEach(radio => {
+            radio.checked = radio.value === lookup;
+        });
+        const referenceFolder = document.getElementById('reference-folder');
+        if (referenceFolder) {
+            referenceFolder.value = this.documentMetadata?.reference_folder || '';
+        }
+        this.updateReferenceUI();
+
         // Also load hotkey settings
         this.loadHotkeySettings();
     }
@@ -1696,7 +1885,9 @@ class WritingAssistant {
                 generation_directive: documentData.metadata.generation_directive || '',
                 word_limit: documentData.metadata.word_limit || null,
                 source: documentData.metadata.source || '',
-                model: documentData.metadata.model || ''
+                model: documentData.metadata.model || '',
+                reference_lookup: documentData.metadata.reference_lookup || 'off',
+                reference_folder: documentData.metadata.reference_folder || ''
             };
 
             // Update the UI form fields AND the settings modal if it's open
@@ -1730,6 +1921,8 @@ class WritingAssistant {
                 // Keep suggestion if more than 50% of the text is the same
                 if (similarity > 0.5) {
                     currentSection.generated_text = savedSection.generated_text;
+                    currentSection.references = savedSection.references || [];
+                    currentSection.reference_note = savedSection.reference_note || '';
                 }
             }
         }
@@ -2265,7 +2458,9 @@ undo() {
                     generation_directive: this.documentMetadata.generation_directive,
                     word_limit: this.documentMetadata.word_limit,
                     source: this.documentMetadata.source,
-                    model: this.documentMetadata.model
+                    model: this.documentMetadata.model,
+                    reference_lookup: this.documentMetadata.reference_lookup || 'off',
+                    reference_folder: this.documentMetadata.reference_folder || ''
                 },
                 created_at: new Date().toISOString()
             };
@@ -2589,7 +2784,9 @@ undo() {
             generation_directive: m.generation_directive || '',
             word_limit: m.word_limit || null,
             source: m.source || '',
-            model: m.model || ''
+            model: m.model || '',
+            reference_lookup: m.reference_lookup || 'off',
+            reference_folder: m.reference_folder || ''
         };
     }
 
@@ -2893,7 +3090,9 @@ undo() {
                     generation_directive: this.documentMetadata.generation_directive,
                     word_limit: this.documentMetadata.word_limit,
                     source: this.documentMetadata.source,
-                    model: this.documentMetadata.model
+                    model: this.documentMetadata.model,
+                    reference_lookup: this.documentMetadata.reference_lookup || 'off',
+                    reference_folder: this.documentMetadata.reference_folder || ''
                 },
                 created_at: new Date().toISOString()
             };

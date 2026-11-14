@@ -118,3 +118,24 @@ def test_replace_section_text_and_document_dict():
         "endPos": 3,
         "generated_text": "sugg",
     }
+
+
+def test_saved_references_are_restored_with_their_suggestion():
+    sections = parse_sections("First paragraph.\n\nSecond paragraph.")
+    saved = [
+        {
+            "text": "First paragraph.",
+            "generated_text": "Better first.",
+            "references": [{"title": "a.md", "source": "/n/a.md", "snippet": "A"}],
+            "reference_note": "note",
+        },
+        {"text": "Second paragraph.", "generated_text": "Better second."},
+    ]
+    restore_saved_sections(sections, saved)
+    assert sections[0].references == saved[0]["references"]
+    assert sections[0].reference_note == "note"
+    assert sections[1].references == []
+    assert sections[0].to_document_dict()["references"] == saved[0]["references"]
+    assert sections[0].to_document_dict()["reference_note"] == "note"
+    assert "references" not in sections[1].to_document_dict()
+    assert "reference_note" not in sections[1].to_document_dict()

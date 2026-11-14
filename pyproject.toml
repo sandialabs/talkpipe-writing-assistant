@@ -36,6 +36,10 @@ classifiers = [
 # lands, do not lower one.
 dependencies = [
     "talkpipe[all]>=1.1.0",  # security floor: brings pypdf>=6.19.0
+    # The reference library: a folder indexed and searched with the vault's
+    # folder mode (indexFolder, vaultSearch, vaultAgentSearch). It brings
+    # talkpipe-agents, which runs the agent that researches the library.
+    "talkpipe-vault>=1.3.0",
     "fastapi[standard]>=0.133.0",  # >=0.133 drops starlette<1 so Starlette 1.x can be required below
     "starlette>=1.3.1",  # security floor
     "uvicorn>=0.24.0",
@@ -74,10 +78,9 @@ dev = [
     "pre-commit>=4.0",
     "virtualenv>=21.14.9",  # security floor (via pre-commit)
     "bandit>=1.7.7",
-    "safety>=2.3.0",
-    "authlib>=1.9.1",  # security floor (via safety)
-    "joserfc>=1.7.6",  # security floor (via authlib, from safety)
-    "nltk>=3.10.4",  # security floor (via safety)
+    # safety is not listed here or in `security`: every release caps filelock
+    # below 4.0, under talkpipe-vault's security floor of 4.2.1, so it cannot
+    # share an environment with this package. Run it in one of its own (CI does).
 ]
 test = [
     "pytest>=9.0.3",
@@ -87,11 +90,7 @@ test = [
     "httpx>=0.24.0",
 ]
 security = [
-    "bandit>=1.7.7",
-    "safety>=2.3.0",
-    "authlib>=1.9.1",  # security floor (via safety)
-    "joserfc>=1.7.6",  # security floor (via authlib, from safety)
-    "nltk>=3.10.4",  # security floor (via safety)
+    "bandit>=1.7.7",  # safety: see the note in `dev`
 ]
 
 [project.scripts]
@@ -99,6 +98,10 @@ writing-assistant = "writing_assistant.app.server:main"
 writing-assistant-create-superuser = "writing_assistant.create_superuser:main"
 writing-assistant-admin = "writing_assistant.admin_users:main"
 writing-assistant-tui = "writing_assistant.tui.app:main"
+
+[project.entry-points."talkpipe.segments"]
+findReferences = "writing_assistant.core.references:find_references"
+formatReferences = "writing_assistant.core.references:format_references"
 
 [project.urls]
 Homepage = "https://github.com/sandialabs/talkpipe-writing-assistant"
@@ -112,14 +115,6 @@ where = ["src"]
 [tool.setuptools.package-data]
 "*" = ["*.html", "*.css", "*.js", "*.json", "*.tcss"]
 "writing_assistant.app" = ["templates/**/*", "static/**/*"]
-
-[tool.uv]
-# Commit uv.lock for reproducible dev/CI installs; use `uv lock` / `uv lock --upgrade`.
-# Lock-only: safety and virtualenv still cap filelock below 4.0, but every 3.x release
-# carries advisories fixed only in 4.2.1. This lifts the cap for the locked
-# dev/CI environment; pip installs still follow the cap. Drop it once they
-# allow filelock 4 (talkpipe-agents carries the same override).
-override-dependencies = ["filelock>=4.2.1"]
 
 [tool.setuptools_scm]
 # Use defaults
@@ -236,6 +231,7 @@ enable_error_code = ["ignore-without-code"]
 [[tool.mypy.overrides]]
 module = [
     "uvicorn.*",
+    "talkpipe_vault.*",  # ships no py.typed
 ]
 ignore_missing_imports = true
 

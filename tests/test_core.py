@@ -110,3 +110,38 @@ def test_new_paragraph_non_string_result(mock_llm, mock_print, mock_fill):
     result = new_paragraph("Test text", metadata)
 
     assert result == non_string_result
+
+
+def _prompt_sent(mock_fill, **kwargs):
+    """The filled-in prompt new_paragraph hands to the model."""
+    from writing_assistant.core.callbacks import PROMPT_TEMPLATE
+
+    mock_function = MagicMock(return_value="text")
+    mock_pipeline = MagicMock()
+    mock_pipeline.as_function.return_value = mock_function
+    mock_fill.return_value.__or__.return_value.__or__.return_value = mock_pipeline
+    new_paragraph("Test text", Metadata(), **kwargs)
+    return PROMPT_TEMPLATE.format(**mock_function.call_args.args[0])
+
+
+@patch("writing_assistant.core.callbacks.fillTemplate")
+@patch("writing_assistant.core.callbacks.Print")
+@patch("writing_assistant.core.callbacks.LLMPrompt")
+def test_new_paragraph_puts_reference_material_before_the_task(
+    mock_llm, mock_print, mock_fill
+):
+    prompt = _prompt_sent(mock_fill, reference_material="REFERENCE MATERIAL\n[1] a.md")
+    assert "REFERENCE MATERIAL\n[1] a.md" in prompt
+    assert prompt.index("[1] a.md") < prompt.index("TASK:")
+    assert prompt.index("Next paragraph:") < prompt.index("[1] a.md")
+
+
+@patch("writing_assistant.core.callbacks.fillTemplate")
+@patch("writing_assistant.core.callbacks.Print")
+@patch("writing_assistant.core.callbacks.LLMPrompt")
+def test_new_paragraph_without_reference_material_mentions_none(
+    mock_llm, mock_print, mock_fill
+):
+    prompt = _prompt_sent(mock_fill)
+    assert "REFERENCE" not in prompt
+    assert "=================================\n\nTASK:" in prompt

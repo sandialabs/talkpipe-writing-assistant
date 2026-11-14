@@ -148,7 +148,7 @@ Next paragraph:
 {next_paragraph}
 
 =================================
-
+{reference_material}
 TASK: {generation_mode} the current paragraph using the context and requirements above.
 """
 
@@ -160,7 +160,14 @@ def new_paragraph(
     prev_paragraph: str = "",
     next_paragraph: str = "",
     generation_mode: str = "rewrite",
+    reference_material: str = "",
 ) -> str:
+    """Generate text for one paragraph.
+
+    *reference_material* is a block of passages from the document's
+    reference library (``References.text`` from core/references.py), put in
+    the prompt ahead of the task; empty when there is none.
+    """
 
     with _paragraph_lock:
         # Get the appropriate system prompt based on generation mode
@@ -188,6 +195,11 @@ def new_paragraph(
                 "prev_paragraph": prev_paragraph,
                 "next_paragraph": next_paragraph,
                 "generation_mode": generation_mode,
+                "reference_material": (
+                    f"\n{reference_material}\n\n=================================\n"
+                    if reference_material
+                    else ""
+                ),
             }
         )
 

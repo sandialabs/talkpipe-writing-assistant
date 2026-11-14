@@ -38,6 +38,11 @@ class Section:
     # "rewrite", ...). Known only for suggestions made in this session; not
     # part of the saved format.
     mode: str = ""
+    # What the reference library contributed to ``generated_text``: the
+    # passages drawn on (title, source, snippet) and a note when the lookup
+    # did not go as asked. Saved with the suggestion, as the web client does.
+    references: list[dict[str, str]] = field(default_factory=list)
+    reference_note: str = ""
 
     def to_document_dict(self) -> dict[str, Any]:
         """The JSON shape the web client stores in a saved document."""
@@ -48,6 +53,11 @@ class Section:
         if data["original_text"] is None:
             del data["original_text"]
         del data["mode"]
+        # A suggestion made without a reference library is saved as before.
+        if not data["references"]:
+            del data["references"]
+        if not data["reference_note"]:
+            del data["reference_note"]
         return data
 
 
@@ -197,6 +207,9 @@ def restore_saved_sections(
             > SIMILARITY_THRESHOLD
         ):
             section.generated_text = generated
+            references = saved_section.get("references")
+            section.references = references if isinstance(references, list) else []
+            section.reference_note = str(saved_section.get("reference_note") or "")
 
 
 def replace_section_text(text: str, section: Section, new_text: str) -> str:

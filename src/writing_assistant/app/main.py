@@ -12,7 +12,7 @@ from datetime import UTC
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
@@ -23,10 +23,12 @@ from fastapi_users.password import PasswordHelper
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from talkpipe.util.config import reset_config as reset_talkpipe_config
+from talkpipe_vault.apps import access_control
 
 from .. import DIST_NAME, __version__
 from ..core import ai_connection
 from ..core import callbacks as cb
+from ..core import references as refs
 from ..core.definitions import Metadata
 from .auth import (
     UserManager,
@@ -147,6 +149,54 @@ def enable_no_login() -> None:
     global NO_LOGIN
     NO_LOGIN = True
     app.dependency_overrides[current_active_user] = _no_login_user
+
+
+def reference_library_unavailable() -> str:
+    """Why this server offers no reference library, or "" when it does.
+
+    A reference library is a folder on the *server*, read on the user's
+    behalf. With accounts, that would let any registered user have any
+    folder the server can read indexed and quoted back, so the feature is
+    off until the operator names the folders that may be used
+    (TALKPIPE_DOCUMENT_ROOTS, the vault's own fence). In no-login mode the
+    one local user already has the machine's files.
+    """
+    if NO_LOGIN or access_control.document_roots():
+        return ""
+    return (
+        "Reference libraries are turned off on this server. Its administrator "
+        "can allow them by setting TALKPIPE_DOCUMENT_ROOTS to the folders "
+        "that may be used."
+    )
+
+
+def _reference_folder(path: str) -> tuple[str, str]:
+    """The folder a reference-library path names, and why it may not be used.
+
+    Returns (resolved folder, "") or ("", reason). The path is resolved and
+    confined to the server's document roots when any are configured.
+    """
+    reason = reference_library_unavailable()
+    if reason:
+        return "", reason
+    if not path.strip():
+        return "", "No reference library folder is set."
+    confined = access_control.confine(
+        os.path.expanduser(path.strip()), access_control.document_roots()
+    )
+    if confined is None:
+        return "", (
+            "That folder is outside the folders this server allows for "
+            "reference libraries."
+        )
+    return str(confined), ""
+
+
+def _require_reference_folder(path: str) -> str:
+    folder, reason = _reference_folder(path)
+    if reason:
+        raise HTTPException(status_code=403, detail=reason)
+    return folder
 
 
 def _request_env_vars(
@@ -312,6 +362,10 @@ async def get_config() -> dict[str, Any]:
         "allow_custom_env_vars": ALLOW_CUSTOM_ENV_VARS,
         "multi_user_enabled": True,
         "no_login": NO_LOGIN,
+        "reference_library": {
+            "available": not reference_library_unavailable(),
+            "reason": reference_library_unavailable(),
+        },
     }
 
 
@@ -635,7 +689,7 @@ async def list_documents(
 
 
 @app.post("/generate-text")
-async def generate_text(
+def generate_text(
     user_text: str = Form(default=""),
     title: str = Form(default=""),
     prev_paragraph: str = Form(default=""),
@@ -652,9 +706,29 @@ async def generate_text(
     environment_variables: str = Form(default="{}"),
     server_url: str = Form(default=""),
     api_key: str = Form(default=""),
+    reference_folder: str = Form(default=""),
+    reference_lookup: str = Form(default="off"),
     user: User = Depends(current_active_user),
-) -> dict[str, str]:
-    """Generate text for a section - requires authentication."""
+) -> dict[str, Any]:
+    """Generate text for a section - requires authentication.
+
+    With a reference library (reference_folder, and reference_lookup
+    "search" or "agent") the library is consulted first; the response then
+    lists the ``references`` the suggestion drew on and a ``reference_note``
+    when the lookup did not go as asked. A library problem never fails the
+    generation.
+
+    A plain ``def``: FastAPI runs it in a worker thread, so a slow model (or
+    an agent's several calls) does not stall every other request.
+    """
+    if reference_lookup not in refs.REFERENCE_LOOKUPS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Unknown reference lookup '{reference_lookup}'. Known values: "
+                f"{', '.join(refs.REFERENCE_LOOKUPS)}."
+            ),
+        )
     if generation_mode not in cb.GENERATION_MODES:
         # An unregistered mode used to fall back to another mode's prompt
         # silently, which hid a half-finished custom mode (README:
@@ -693,6 +767,28 @@ async def generate_text(
             if next_paragraph and len(next_paragraph) > 2000:
                 next_paragraph = next_paragraph[:2000]
 
+            references = refs.References()
+            if (
+                reference_lookup != "off"
+                and reference_folder.strip()
+                and generation_mode in refs.REFERENCE_MODES
+            ):
+                folder, reason = _reference_folder(reference_folder)
+                if reason:
+                    references.note = reason
+                else:
+                    references = refs.find_references(
+                        folder=folder,
+                        lookup=reference_lookup,
+                        chat_source=metadata.source,
+                        chat_model=metadata.model,
+                    ).as_function(single_in=True, single_out=True)(
+                        {"text": user_text, "title": title}
+                    )["references"]
+
+            # Passed only when there is some, so callers and tests that
+            # replace new_paragraph see the call they always did.
+            extra = {"reference_material": references.text} if references.text else {}
             generated_text = cb.new_paragraph(
                 text=user_text,
                 metadata=metadata,
@@ -700,9 +796,14 @@ async def generate_text(
                 prev_paragraph=prev_paragraph,
                 next_paragraph=next_paragraph,
                 generation_mode=generation_mode,
+                **extra,
             )
 
-            return {"generated_text": generated_text}
+            return {
+                "generated_text": generated_text,
+                "references": references.sources,
+                "reference_note": references.note,
+            }
 
     except Exception as e:
         logger.exception(f"Error generating text: {e}")
@@ -770,6 +871,33 @@ async def generate_text(
                 status_code=502, detail=f"Failed to generate text: {reason}"
             ) from e
         raise HTTPException(status_code=500, detail="Failed to generate text") from e
+
+
+@app.post("/reference/index")
+async def index_reference_library(
+    path: str = Form(...),
+    user: User = Depends(current_active_user),
+) -> dict[str, Any]:
+    """Index a reference library folder (or bring its index up to date).
+
+    Runs in the background; poll /reference/status for progress.
+    """
+    folder = _require_reference_folder(path)
+    if not os.path.isdir(folder):
+        raise HTTPException(
+            status_code=404, detail="This folder does not exist on the server."
+        )
+    refs.start_indexing(folder)
+    return refs.library_status(folder)
+
+
+@app.get("/reference/status")
+async def reference_library_status(
+    path: str = Query(...),
+    user: User = Depends(current_active_user),
+) -> dict[str, Any]:
+    """Whether a reference library folder is indexed, and how far along."""
+    return refs.library_status(_require_reference_folder(path))
 
 
 @app.post("/ai/test-connection")

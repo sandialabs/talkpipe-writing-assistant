@@ -1281,9 +1281,15 @@ async def test_generation_requested_while_another_runs_is_queued(tui_app, mocker
             calls.append(fields["generation_mode"])
             if len(calls) == 1:
                 await release.wait()
-            return f"{fields['generation_mode']} of {fields['user_text']}"
+            return {
+                "generated_text": f"{fields['generation_mode']} of {fields['user_text']}",
+                "references": [],
+                "reference_note": "",
+            }
 
-        mocker.patch.object(editor.client, "generate_text", side_effect=slow_generate)
+        mocker.patch.object(
+            editor.client, "generate_suggestion", side_effect=slow_generate
+        )
         area = editor.query_one("#editor", TextArea)
         area.load_text("First one.\n\nSecond one.")
         await pilot.pause()
@@ -1627,7 +1633,8 @@ async def test_cursor_offset_and_panel_redraw_on_long_documents(tui_app):
         expected = sum(len(line) + 1 for line in text.split("\n")[:6]) + 4
         assert editor._cursor_offset() == expected
         assert editor.current_index == 3
-        assert _text(editor.query_one("#section-info", Static)) == "Section 4 of 40"
+        info = editor.query_one("#section-info", Static)
+        assert _text(info) == "Section 4 of 40 · no reference library"
         # Moving within the same section leaves the panel alone.
         shown = editor._panel_shown
         area.move_cursor((6, 10))
@@ -1637,7 +1644,7 @@ async def test_cursor_offset_and_panel_redraw_on_long_documents(tui_app):
         area.move_cursor((8, 0))
         await _settle(pilot)
         assert editor._panel_shown is not shown
-        assert _text(editor.query_one("#section-info", Static)) == "Section 5 of 40"
+        assert _text(info) == "Section 5 of 40 · no reference library"
 
 
 async def test_test_connection_result_is_not_also_a_toast(tui_app, mocker):
@@ -2042,3 +2049,106 @@ def test_templates_are_in_the_help_and_the_palette():
     assert "F4" in HELP_TEXT
     assert "Save as Template" in HELP_TEXT
     assert any(name == "templates" for name, _, _ in EDITOR_COMMANDS)
+
+
+# --- reference library -------------------------------------------------------
+
+
+async def test_reference_library_is_explained_as_unavailable(tui_app, monkeypatch):
+    monkeypatch.delenv("TALKPIPE_DOCUMENT_ROOTS", raising=False)
+    app = tui_app
+    async with app.run_test(size=SIZE) as pilot:
+        editor = await _register_and_login(pilot, app)
+        assert editor.reference_library["available"] is False
+        await pilot.press("f3")
+        await _settle(pilot)
+        settings = app.screen
+        assert isinstance(settings, SettingsScreen)
+        assert settings.query_one("#reference_lookup").disabled
+        assert settings.query_one("#reference_folder", Input).disabled
+        assert settings.query_one("#index-reference", Button).disabled
+        shown = "\n".join(_text(s) for s in settings.query(Static))
+        assert "TALKPIPE_DOCUMENT_ROOTS" in shown
+        # Nothing about a library is sent while the server offers none.
+        editor.metadata["reference_lookup"] = "agent"
+        editor.query_one("#editor", TextArea).load_text("some text")
+        await pilot.pause()
+        assert "reference_lookup" not in editor._generation_fields("ideas", 0)
+
+
+async def test_reference_library_from_settings_to_sources_under_the_suggestion(
+    tui_app, mocker, monkeypatch, tmp_path, library
+):
+    monkeypatch.setenv("TALKPIPE_DOCUMENT_ROOTS", str(tmp_path))
+    generate = mocker.patch(
+        "writing_assistant.app.main.cb.new_paragraph",
+        return_value="Add the completion year.",
+    )
+    app = tui_app
+    async with app.run_test(size=SIZE) as pilot:
+        editor = await _register_and_login(pilot, app)
+        area = editor.query_one("#editor", TextArea)
+        area.load_text("The Larch Bridge was completed long ago.")
+        await pilot.pause()
+        assert "no reference library" in _text(editor.query_one("#section-info"))
+
+        await pilot.press("f3")
+        await _settle(pilot)
+        settings = app.screen
+        assert isinstance(settings, SettingsScreen)
+        status = settings.query_one("#reference-status", Static)
+        settings.query_one("#reference_folder", Input).value = library
+        settings.query_one("#reference_lookup").value = "search"
+        await _settle(pilot)
+        assert "Not indexed yet" in _text(status)
+
+        settings.query_one("#index-reference", Button).press()
+        for _ in range(100):
+            await pilot.pause(0.1)
+            if _text(status).startswith("Ready"):
+                break
+        assert _text(status).startswith("Ready: 2 files indexed")
+
+        settings.query_one("#document", Button).press()
+        await _settle(pilot)
+        assert editor.metadata["reference_lookup"] == "search"
+        assert editor.metadata["reference_folder"] == library
+        assert "library: notes (search)" in _text(editor.query_one("#section-info"))
+        # The document's own setting: saved with it, never a user default.
+        assert editor._document_payload()["metadata"]["reference_lookup"] == "search"
+        assert "reference_lookup" not in await editor.client.get_preferences()
+
+        await pilot.press("f5")
+        await _settle(pilot)
+        assert "completed in 1931" in generate.call_args.kwargs["reference_material"]
+        shown = _text(editor.query_one("#suggestion-text", Static))
+        assert shown.startswith("Add the completion year.")
+        assert "Drew on the reference library:" in shown
+        assert "1. bridge.md" in shown
+        section = editor.sections[0]
+        assert section.generated_text == "Add the completion year."
+        assert section.to_document_dict()["references"][0]["title"] == "bridge.md"
+
+
+async def test_reference_library_setting_is_restored_with_the_document(tui_app):
+    app = tui_app
+    async with app.run_test(size=SIZE) as pilot:
+        editor = await _register_and_login(pilot, app)
+        editor._load_document_data(
+            {
+                "title": "T",
+                "content": "Para.",
+                "metadata": {"reference_lookup": "agent", "reference_folder": "/n/x"},
+            }
+        )
+        await pilot.pause()
+        assert editor.metadata["reference_lookup"] == "agent"
+        assert "library: x (agent)" in _text(editor.query_one("#section-info"))
+        # A document saved before the feature has no library.
+        editor._load_document_data({"title": "T", "content": "Para.", "metadata": {}})
+        assert editor.metadata.get("reference_lookup", "off") == "off"
+
+
+def test_help_explains_the_reference_library_choices():
+    for phrase in ("No reference library", "Search the library", "Agent researches"):
+        assert phrase in HELP_TEXT

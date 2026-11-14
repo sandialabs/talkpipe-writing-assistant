@@ -355,12 +355,35 @@ class WritingAssistantClient:
 
     # -- AI -------------------------------------------------------------------
 
-    async def generate_text(self, fields: dict[str, Any]) -> str:
-        """POST /generate-text with the same form fields the web client sends."""
+    async def generate_suggestion(self, fields: dict[str, Any]) -> dict[str, Any]:
+        """POST /generate-text with the same form fields the web client sends.
+
+        Returns the suggestion (``generated_text``) with what the reference
+        library contributed: ``references`` and ``reference_note``.
+        """
         form = {k: v for k, v in fields.items() if v is not None and v != ""}
         form.setdefault("environment_variables", "{}")
         data = await self._json("POST", "/generate-text", data=form)
-        return str(data.get("generated_text") or "")
+        references = data.get("references")
+        return {
+            "generated_text": str(data.get("generated_text") or ""),
+            "references": references if isinstance(references, list) else [],
+            "reference_note": str(data.get("reference_note") or ""),
+        }
+
+    async def generate_text(self, fields: dict[str, Any]) -> str:
+        """The suggestion text alone; see :meth:`generate_suggestion`."""
+        return str((await self.generate_suggestion(fields))["generated_text"])
+
+    # -- reference library ------------------------------------------------------
+
+    async def index_reference(self, path: str) -> dict[str, Any]:
+        """Start indexing a reference library folder; returns its status."""
+        return await self._json("POST", "/reference/index", data={"path": path})
+
+    async def reference_status(self, path: str) -> dict[str, Any]:
+        """Whether a reference library folder is indexed (state, message)."""
+        return await self._json("GET", "/reference/status", params={"path": path})
 
     async def test_connection(self, fields: dict[str, Any]) -> dict[str, Any]:
         """POST /ai/test-connection; returns the availability report."""

@@ -105,7 +105,9 @@ mypy                   # static types over src/ (config in pyproject.toml)
 
 # Security scanning (CI runs these in the security-scan job)
 bandit -r src/
-safety check
+# safety is not in the dev extra (it caps filelock below talkpipe-vault's
+# floor): install it in a venv of its own and feed it this one's packages,
+# as the security-scan job does.
 ```
 
 `pre-commit install` (opt-in, per clone) runs the ruff/mypy checks on every
@@ -146,6 +148,7 @@ The application uses **FastAPI Users** (v13+) for complete user management:
 - `POST /auth/forgot-password` - Request password reset
 - `POST /auth/reset-password` - Reset password with token
 - `GET /health` - Unauthenticated `{"app": "talkpipe-writing-assistant", "version": …}`; how a second launch recognises a running instance
+- `POST /reference/index`, `GET /reference/status` - Index a reference library folder / report on it (403 unless reference libraries are available: no-login mode, or `TALKPIPE_DOCUMENT_ROOTS` set and the path inside it)
 - `GET /auth/check` - Who the token belongs to (`email`, `user_id`); both UIs use it after login
 - `POST /user/change-password` - Change the logged-in user's password (verifies the current password first; used by Settings → Account in the web UI and File → Account in the TUI)
 - `POST /user/change-email` - Change the logged-in user's email address (same rule; the token stays valid, `is_verified` resets)
@@ -193,7 +196,7 @@ src/writing_assistant/
 │   ├── __init__.py
 │   ├── callbacks.py     # AI text generation functionality
 │   ├── definitions.py   # Data models (Metadata)
-│   └── segments.py      # TalkPipe segment registration
+│   └── references.py    # Reference library: indexing, lookup, the findReferences/formatReferences segments
 ├── app/                 # Web application
 │   ├── __init__.py
 │   ├── main.py          # FastAPI application and API endpoints
@@ -256,6 +259,15 @@ F6/F7/Ctrl+U itself.
 - Source and model are user-configurable (openai, anthropic, or ollama)
 - Thread-safe generation with locking mechanism
 
+**src/writing_assistant/core/references.py**: The reference library (a
+folder of the writer's documents, a talkpipe-vault folder-mode vault):
+- `find_references` (`findReferences` segment): paragraph item in, `References` (prompt block, sources, note) set on it; `lookup="agent"` runs the vault's `vaultAgentSearch` and falls back to `vaultSearch` (`lookup="search"`) when the agent cannot run
+- `format_references` (`formatReferences` segment): search hits → `References`
+- `start_indexing` / `library_status`: background `indexFolder` and its state
+- A lookup never raises for a library problem: it returns a note, and `/generate-text` still generates. `REFERENCE_LOOKUPS` (`off`, `search`, `agent`) is the list both UIs choose from; `REFERENCE_MODES` excludes proofread
+- The path fence is in `app/main.py` (`_reference_folder`): the vault's `access_control.confine` over `TALKPIPE_DOCUMENT_ROOTS`; multi-user servers without roots offer no library. The setting is document metadata (`reference_lookup`, `reference_folder`), deliberately not a user default or a template field
+- Tests use the offline hashing embedder and `library` / `indexed_library` fixtures in `tests/conftest.py`; the agent is stubbed
+
 **src/writing_assistant/core/definitions.py**: Data models:
 - `Metadata` class defining writing style, audience, tone, and generation parameters
 
@@ -300,6 +312,7 @@ README.md.
 
 The application depends on:
 - **TalkPipe** (>=1.0.0b2): AI pipeline functionality (ships `py.typed`; mypy checks its real types)
+- **TalkPipe Vault** (>=1.3.0): folder indexing and search for the reference library; brings talkpipe-agents (no `py.typed`; listed in the mypy overrides)
 - **FastAPI[standard]** (>=0.104.1): Web framework
 - **FastAPI-Users[sqlalchemy]** (>=13.0.0): User authentication and management
 - **SQLAlchemy[asyncio]** (>=2.0.0): ORM and database toolkit

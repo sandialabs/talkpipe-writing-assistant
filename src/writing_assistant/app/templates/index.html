@@ -84,6 +84,7 @@ Separate sections with blank lines. When you place your cursor in a section, sug
                             <h3>AI Suggestion</h3>
                             <div class="suggestion-info">
                                 <span id="current-section-info">Select a section to see suggestions</span>
+                                <button type="button" id="reference-indicator" class="reference-indicator" title="Change this in Settings → Writing Settings → Reference Library">📚 No reference library</button>
                             </div>
                         </div>
                         <div class="suggestion-content">
@@ -111,6 +112,7 @@ Separate sections with blank lines. When you place your cursor in a section, sug
                                 <button id="use-suggestion-btn" class="btn btn-success btn-small" disabled>← Use This Text (Ctrl+U)</button>
                             </div>
                             <div id="suggestion-text" class="suggestion-text">Position your cursor in a section above to see AI suggestions for that section.</div>
+                            <div id="suggestion-references" class="suggestion-references" hidden></div>
                         </div>
                     </div>
                 </div>
@@ -177,6 +179,44 @@ Separate sections with blank lines. When you place your cursor in a section, sug
                                     <label for="word-limit">Approximate Word Limit:</label>
                                     <input type="number" id="word-limit" name="word_limit" placeholder="e.g., 100, 500, 1000" min="10" max="10000">
                                 </div>
+                            </div>
+
+                            <div class="settings-section reference-section" id="reference-library-section">
+                                <h4>Reference Library</h4>
+                                <small class="form-help">A folder of your own notes and documents that <strong>Ideas</strong>, <strong>Rewrite</strong> and <strong>Improve</strong> can draw on for facts and specifics. Proofread never uses it. The choice is kept with this document; the sources a suggestion drew on are listed under it.</small>
+                                <div class="reference-options" role="radiogroup" aria-label="Reference library">
+                                    <label class="reference-option">
+                                        <input type="radio" name="reference_lookup" value="off" checked>
+                                        <span class="reference-option-text">
+                                            <strong>No reference library</strong>
+                                            <small>Suggestions come from the document and the settings above only.</small>
+                                        </span>
+                                    </label>
+                                    <label class="reference-option">
+                                        <input type="radio" name="reference_lookup" value="search">
+                                        <span class="reference-option-text">
+                                            <strong>Search the library</strong>
+                                            <small>The passages closest to the paragraph are looked up once and handed to the AI. No agent is involved; works with any model.</small>
+                                        </span>
+                                    </label>
+                                    <label class="reference-option">
+                                        <input type="radio" name="reference_lookup" value="agent">
+                                        <span class="reference-option-text">
+                                            <strong>Let an agent research the library</strong>
+                                            <small>An AI agent runs several searches, reads documents and keeps what is relevant. More thorough but slower, and it needs a model that can call tools — if it cannot run, the library is searched instead and the suggestion says so.</small>
+                                        </span>
+                                    </label>
+                                </div>
+                                <div id="reference-folder-group" class="form-group" hidden>
+                                    <label for="reference-folder">Library folder:</label>
+                                    <div class="template-save-row">
+                                        <input type="text" id="reference-folder" name="reference_folder" placeholder="e.g., /home/me/notes" autocomplete="off">
+                                        <button type="button" id="index-reference-btn" class="btn btn-secondary btn-small">📚 Index Folder</button>
+                                    </div>
+                                    <div id="reference-status" class="ai-connection-status" aria-live="polite"></div>
+                                    <small class="form-help">The path is on the computer running the assistant. <strong>Index Folder</strong> reads the folder's documents and keeps a search index in a hidden <code>.tpvault</code> folder inside it (the same index TalkPipe Vault uses). Run it again after adding or changing files; only what changed is processed.</small>
+                                </div>
+                                <div id="reference-unavailable" class="reference-unavailable" hidden></div>
                             </div>
 
                             <div class="settings-section templates-section">

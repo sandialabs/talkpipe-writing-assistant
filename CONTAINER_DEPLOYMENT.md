@@ -282,6 +282,7 @@ The compose file loads `.env` automatically if it exists (it is optional).
 - `ANTHROPIC_API_KEY`: Anthropic API key for Claude models
 - `ANTHROPIC_BASE_URL`: Alternate Anthropic-compatible endpoint (optional)
 - `TALKPIPE_OLLAMA_SERVER_URL`: Ollama server URL (default: `http://localhost:11434`)
+- `TALKPIPE_DOCUMENT_ROOTS`: folders *inside the container* that may be used as reference libraries (`:`-separated). Unset, the feature is off. Mount the host folder read-write (indexing writes a `.tpvault` folder into it), e.g. `-v ~/notes:/app/reference/notes` with `TALKPIPE_DOCUMENT_ROOTS=/app/reference`; users then enter `/app/reference/notes` as the library folder. The default embedding model is downloaded on first indexing, so the container needs network access once (see the README's [Reference library](README.md#reference-library) section)
 - `TALKPIPE_DEFAULT_MODEL_SOURCE` / `TALKPIPE_DEFAULT_MODEL_NAME`: server-wide default AI source and model, used for accounts that leave AI Source on "Server default" and Model blank (see the README's [Server default](README.md#server-default-administrators) section)
 - `ALLOW_CUSTOM_ENV_VARS`: Set to `false` to prevent users from configuring connection settings (Server URL, API Key, environment variables) through the UI
 

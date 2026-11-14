@@ -33,6 +33,7 @@ Built on the [TalkPipe framework](https://github.com/sandialabs/talkpipe), this 
 - **User Preferences**: Per-user AI settings, writing style, and environment variables
 - **Customizable Metadata**: Configure writing style, tone, audience, and generation parameters
 - **Quick-access Templates**: Save a set of writing settings under a name (an "Email" template, say) and start a new document from it in one step — from the **Templates ▾** menu in the web UI or `F4` in the terminal interface
+- **Reference Library**: Point a document at a folder of your own notes and documents; suggestions then draw on it for facts and specifics, either through a plain search or through an agent that researches the folder, and list the sources they used — see [Reference library](#reference-library)
 - **Flexible AI Backend**: Works with LLM endpoints including OpenAI (GPT-4, GPT-4o), Anthropic (Claude 3.5 Sonnet, Claude 3 Opus), and Ollama (llama3, mistral, etc.) — chosen per account; see [LLM providers](#llm-providers)
 - **Database Storage**: SQLite database with configurable location for easy backup and deployment
 - **Async Processing**: Efficient queuing system for AI generation requests
@@ -293,6 +294,60 @@ Templates are stored with your account, so the terminal interface sees
 the same list (`F4` there). A blank template field falls back to your
 saved default, as a blank document field does; AI source and model are
 not part of a template — they come from your defaults.
+
+## Reference library
+
+A document can have a **reference library**: a folder of your own notes,
+reports and source documents that **Ideas**, **Rewrite** and **Improve**
+draw on for facts and specifics. (Proofread never uses it — it must not add
+content.) The folder is indexed and searched with
+[TalkPipe Vault](https://github.com/sandialabs/talkpipe-vault)'s folder
+mode, so a folder you already use with `vault-server` or `vault-tui` needs
+no second index.
+
+Open **Settings → Writing Settings → Reference Library** (in the terminal
+interface: `F3`, Document tab) and choose one of three:
+
+| Choice | What happens when you ask for a suggestion |
+|---|---|
+| **No reference library** (the default) | Nothing is looked up. Suggestions come from the document and your writing settings only. |
+| **Search the library** | The passages closest to the paragraph are looked up once and handed to the AI with your paragraph. No agent is involved, so it is quick and works with any model. |
+| **Let an agent research the library** | An AI agent runs several searches (by meaning and by keyword), reads documents where a passage looks promising, and keeps only what a second check finds relevant. More thorough, but several model calls per suggestion, and it needs a model that can call tools. If the agent cannot run with your AI source and model, the library is searched instead and the suggestion says so. |
+
+With either of the last two, enter the **Library folder** and press **Index
+Folder** once. Indexing reads the folder's documents (text, Markdown, PDF,
+Word, …) and keeps a search index in a hidden `.tpvault` folder inside it;
+the line under the field shows progress and then "Ready". Press it again
+after adding or changing files — only what changed is processed. Then
+**Save to Document**: the choice and the folder are kept with the document
+(they are not part of your defaults or of a template).
+
+While you write, the suggestion panel shows what is in use — "No reference
+library", or the folder's name with "search" or "agent" — and each
+suggestion lists the passages it drew on. When the library could not be
+used (not indexed yet, nothing relevant found, the agent fell back to a
+search), the suggestion is still made and a note under it says why.
+
+Things to know:
+
+- **The folder is on the computer running the assistant**, not the one your
+  browser is on — the same machine for a normal desktop install.
+- **On a server with accounts the feature is off by default**, because it
+  reads server-side folders on a user's behalf. The administrator turns it
+  on by setting `TALKPIPE_DOCUMENT_ROOTS` to the folder(s) that may be used
+  (several separated by `:`); every user of that server can then use any
+  folder under them. `writing-assistant --no-login` has no such restriction.
+- **Indexing uses an embedding model chosen by the server**, not your AI
+  Settings: by default a small local model (`minishlab/potion-retrieval-32M`
+  through model2vec) that is downloaded once on first use and needs no API
+  key. Set `TALKPIPE_EMBEDDING_SOURCE` / `TALKPIPE_EMBEDDING_MODEL` (or
+  `default_embedding_model_source` / `default_embedding_model_name` in
+  `~/.talkpipe.toml`) to change it. The agent and the suggestion itself use
+  the AI source and model from your AI Settings.
+- Agent research is run by
+  [talkpipe-agents](https://github.com/sandialabs/talkpipe-agents) with
+  your AI source and model (OpenAI, Anthropic or Ollama) and needs a model
+  that can call tools; with one that cannot, you get the search and a note.
 
 ## LLM providers
 
@@ -595,6 +650,7 @@ provider you actually use needs its variables set — see
 | `TALKPIPE_OLLAMA_SERVER_URL` | Ollama server URL, local or remote (same per-account override, as Server URL) | `http://localhost:11434` |
 | `TALKPIPE_DEFAULT_MODEL_SOURCE` | Server-wide default AI source, used when a request leaves the source on "Server default" (`openai`, `anthropic`, `ollama`) | unset (users must choose one) |
 | `TALKPIPE_DEFAULT_MODEL_NAME` | Server-wide default model name, used when a request leaves Model blank | unset |
+| `TALKPIPE_DOCUMENT_ROOTS` | Folders that may be used as a [reference library](#reference-library) on a server with accounts, `:`-separated. Unset, reference libraries are off there (they are always available with `--no-login`) | unset |
 | `ALLOW_CUSTOM_ENV_VARS` | Allow users to configure environment variables through the UI (`false` to disable) | `true` |
 | `WRITING_ASSISTANT_TUI_SERVER` | Server URL for `writing-assistant-tui` (overridden by `--server`; needed when the server fell back to another port; ignored with `--standalone`, which uses `WRITING_ASSISTANT_PORT`) | last used, else `http://localhost:8001` |
 | `WRITING_ASSISTANT_TUI_HOME` | Directory for the TUI's saved session (`tui_session.json`) | `~/.writing_assistant` |
@@ -660,7 +716,7 @@ src/writing_assistant/
 │   ├── __init__.py
 │   ├── callbacks.py     # AI text generation functionality
 │   ├── definitions.py   # Data models (Metadata)
-│   └── segments.py      # TalkPipe segment registration
+│   └── references.py    # Reference library: indexing, lookup, TalkPipe segments
 ├── app/                 # Web application
 │   ├── __init__.py
 │   ├── main.py          # FastAPI application and API endpoints
@@ -681,6 +737,12 @@ src/writing_assistant/
 - **Section**: Individual document sections with async text generation and queuing
 - **Document**: Complete document with sections, metadata, and snapshot management
 - **Callbacks**: AI text generation using TalkPipe with context-aware prompting
+- **References**: the reference library, built on TalkPipe Vault's
+  `indexFolder`, `vaultSearch` and `vaultAgentSearch`. It registers two
+  TalkPipe segments of its own, usable from the pipe API and ChatterLang:
+  `findReferences[folder=..., lookup="agent"|"search"]` sets what a library
+  says about a paragraph item (`text`, `title`) on it, and
+  `formatReferences` turns search hits into a prompt block and a source list
 
 ### Customizing Generation
 

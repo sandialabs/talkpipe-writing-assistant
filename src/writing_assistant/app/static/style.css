@@ -2276,6 +2276,135 @@ body.dark-mode .dark-mode-toggle::after {
     max-width: 240px;
 }
 
+/* Reference library (Settings → Writing Settings, and the suggestion panel) */
+.reference-section {
+    margin-top: 20px;
+}
+
+.reference-section h4 {
+    color: var(--text-primary);
+    margin: 0 0 8px 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.reference-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 16px 0;
+}
+
+.reference-option {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    background: var(--surface-primary, transparent);
+    cursor: pointer;
+}
+
+.reference-option:has(input:checked) {
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 1px var(--primary-color);
+}
+
+.reference-option:has(input:disabled) {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* The settings forms size every input to the full width; a radio is not one. */
+.settings-section .reference-option input[type="radio"] {
+    width: auto;
+    flex: 0 0 auto;
+    margin: 3px 0 0 0;
+    padding: 0;
+}
+
+.reference-option-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.reference-option-text strong {
+    display: block;
+    color: var(--text-primary);
+}
+
+.reference-option-text small {
+    display: block;
+    margin-top: 2px;
+    font-size: 0.8rem;
+    color: var(--gray-500);
+}
+
+.reference-section .template-save-row {
+    margin: 4px 0 0 0;
+}
+
+.reference-section .template-save-row input[type="text"] {
+    flex: 1;
+}
+
+.reference-unavailable {
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+.reference-indicator {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 2px 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    background: var(--surface-tertiary);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.reference-indicator.active {
+    border-color: var(--primary-color);
+    color: var(--text-primary);
+}
+
+.suggestion-references {
+    flex-shrink: 0;
+    margin-top: 12px;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.suggestion-references summary {
+    cursor: pointer;
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.suggestion-references ol {
+    margin: 8px 0 0 0;
+    padding-left: 20px;
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.suggestion-references li {
+    margin-bottom: 6px;
+}
+
+.suggestion-references .reference-snippet {
+    display: block;
+    color: var(--gray-500);
+}
+
+.suggestion-references .reference-note {
+    margin: 0 0 4px 0;
+    font-style: italic;
+}
+
 /* Quick-access templates (Settings → Writing Settings) */
 .templates-section {
     margin-top: 20px;

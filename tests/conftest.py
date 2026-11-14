@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+import hashlib
+import math
 import os
 import uuid
 from collections.abc import AsyncGenerator
@@ -14,10 +16,13 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.pool import StaticPool
+from talkpipe.llm import config as llm_config
+from talkpipe_vault.pipelines import folder_index
 
 from writing_assistant.app.database import get_async_session
 from writing_assistant.app.main import app
 from writing_assistant.app.models import Base, User
+from writing_assistant.core import references
 
 # Create a test database engine (in-memory SQLite)
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
@@ -160,3 +165,58 @@ def sample_metadata():
     metadata.generation_directive = "be clear and concise"
     metadata.word_limit = 100
     return metadata
+
+
+# --- reference library: an offline embedder and a small folder of notes ---
+
+DIM = 64
+
+
+def _vector(text):
+    vector = [0.0] * DIM
+    for word in str(text).lower().split():
+        vector[hashlib.sha1(word.encode()).digest()[0] % DIM] += 1.0
+    if not any(vector):
+        vector[0] = 1.0
+    norm = math.sqrt(sum(v * v for v in vector))
+    return [v / norm for v in vector]
+
+
+class _HashEmbedder:
+    def __init__(self, model=None, *args, **kwargs):
+        self.model = model
+
+    def execute_one(self, text):
+        return _vector(text)
+
+    def execute_batch(self, texts):
+        return [_vector(text) for text in texts]
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    """A folder of two notes, with the offline embedder configured."""
+    llm_config.registerEmbeddingAdapter("fakehash", _HashEmbedder)
+    monkeypatch.setenv("TALKPIPE_VAULT_HOME", str(tmp_path / "vault_home"))
+    monkeypatch.setattr(
+        folder_index,
+        "resolve_embedding_config",
+        lambda model, source: (model or "hash", source or "fakehash"),
+    )
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    (folder / "bridge.md").write_text(
+        "The Larch Bridge was completed in 1931 and spans 412 metres.\n"
+    )
+    (folder / "bread.txt").write_text(
+        "Sourdough starter needs feeding with flour and water every day.\n"
+    )
+    yield str(folder)
+    llm_config._embeddingAdapter.pop("fakehash", None)
+
+
+@pytest.fixture
+def indexed_library(library):
+    references.start_indexing(library).join(timeout=60)
+    assert references.library_status(library)["state"] == "ready"
+    return library
