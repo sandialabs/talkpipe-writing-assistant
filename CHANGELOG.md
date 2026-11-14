@@ -35,11 +35,16 @@ release are grouped by kind rather than listed in the order they landed.
   as before.
 - TalkPipe segments `findReferences` and `formatReferences`, registered
   through entry points, for using the reference lookup in other pipelines.
-- A Word document can be imported: **File → Import** (web UI and terminal
+- A Word document can be worked through paragraph by paragraph and handed
+  back with tracked changes. **File → Import** (web UI and terminal
   interface) accepts a `.docx` file, adds it to the library and opens it
-  with one section per paragraph of the document body. The original file is
-  stored unchanged with the document. Files with tracked changes or
-  comments, macro-enabled files and files over 20 MB are refused with the
+  with one section per paragraph of the document body; the original file is
+  stored unchanged with the document. **File → Download Word (tracked
+  changes)** (terminal interface: Export to Word) returns that file with the
+  edits as tracked insertions and deletions by "Writing Assistant" and
+  Track Changes switched on; tables, images, headers and untouched
+  paragraphs are as they were. Files with tracked changes or comments,
+  macro-enabled files and files over 20 MB are refused on import with the
   reason.
 - `writing-assistant --no-login` starts the assistant for a single person on
   this machine: no accounts and no login page, the browser opens straight on

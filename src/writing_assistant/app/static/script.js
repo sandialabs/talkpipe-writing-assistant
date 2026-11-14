@@ -5,6 +5,7 @@ class WritingAssistant {
         this.documentText = '';
         this.documentTitle = '';
         this.currentFilename = null;
+        this.wordSource = null; // { filename, name } when the open document came from a Word file
         this.autoSaveTimer = null;
         this.lastSaveTime = null;
         this.isPerformingSyncSave = false;
@@ -224,6 +225,11 @@ class WritingAssistant {
             e.preventDefault();
             this.hideFileMenu();
             this.exportDocumentToFile();
+        });
+        document.getElementById('export-word-btn').addEventListener('click', (e) => {
+            e.preventDefault();
+            this.hideFileMenu();
+            this.exportWordDocument();
         });
         document.getElementById('create-snapshot-btn').addEventListener('click', (e) => {
             e.preventDefault();
@@ -2841,6 +2847,10 @@ undo() {
             const result = await response.json();
 
             if (result.status === 'success') {
+                if (isSaveAs && this.wordSource && this.wordSource.filename === this.currentFilename) {
+                    // The server copied the Word file to the new name
+                    this.wordSource.filename = result.filename;
+                }
                 this.currentFilename = result.filename;
                 localStorage.setItem('lastDocumentFilename', result.filename);
                 this.updateFilenameDisplay();
@@ -2984,6 +2994,8 @@ undo() {
 
             // Set current filename and remember it for the next session
             this.currentFilename = filename;
+            // The Word file this document was imported from, if any
+            this.wordSource = result.word_source ? { filename, name: result.word_source } : null;
             localStorage.setItem('lastDocumentFilename', filename);
             this.updateFilenameDisplay();
 
@@ -3123,6 +3135,38 @@ undo() {
         }
     }
 
+    // Download the Word file this document was imported from, with the edits
+    // made here as tracked changes. The server works from the saved
+    // document, so save first.
+    async exportWordDocument() {
+        if (!this.wordSource || !this.currentFilename) {
+            return;
+        }
+        try {
+            if (!await this.saveWithFilename(this.currentFilename, false, true)) {
+                return;
+            }
+            const response = await this.authFetch(`/documents/export-docx/${encodeURIComponent(this.currentFilename)}`);
+            if (!response.ok) {
+                const result = await response.json().catch(() => ({}));
+                this.showMessage(result.detail || 'Error creating the Word document', 'error');
+                return;
+            }
+            const url = URL.createObjectURL(await response.blob());
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = this.wordSource.name.replace(/\.docx$/i, '') + ' (edited).docx';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            this.showMessage('Word document downloaded with your edits as tracked changes', 'success');
+        } catch (error) {
+            console.error('Error exporting Word document:', error);
+            this.showMessage('Error creating the Word document', 'error');
+        }
+    }
+
     async exportDocumentToFile() {
         try {
             const title = this.documentTitle || 'document';
@@ -3166,6 +3210,15 @@ undo() {
     }
 
     updateFilenameDisplay() {
+        // The Word download belongs to the library document it was imported as
+        if (this.wordSource && this.wordSource.filename !== this.currentFilename) {
+            this.wordSource = null;
+        }
+        const wordButton = document.getElementById('export-word-btn');
+        if (wordButton) {
+            wordButton.style.display = this.wordSource ? '' : 'none';
+        }
+
         const filenameElement = document.getElementById('current-filename');
         if (!filenameElement) return;
 

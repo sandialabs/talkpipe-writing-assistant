@@ -236,7 +236,7 @@ F6/F7/Ctrl+U itself.
 - `User` model: Extends FastAPI Users base with email, hashed password, and timestamps
 - `Document` model: Stores document content (JSON) with user foreign key
 - `DocumentSnapshot` model: Version history for documents
-- `DocumentSource` model: The original `.docx` bytes of a document imported from Word, one per document, deleted with it. `POST /documents/import-docx` creates the pair; `/documents/load/{filename}` reports its name as `word_source`; `/documents/save-as` takes `copy_source_from` so the copy keeps it. Paragraph extraction and upload checks live in `core/docx_roundtrip.py` (no FastAPI or database imports)
+- `DocumentSource` model: The original `.docx` bytes of a document imported from Word, one per document, deleted with it. `POST /documents/import-docx` creates the pair; `/documents/load/{filename}` reports its name as `word_source`; `/documents/save-as` takes `copy_source_from` so the copy keeps it. `GET /documents/export-docx/{filename}` returns that file with the saved text written back as tracked changes (`w:ins`/`w:del`, author "Writing Assistant"). Extraction, upload checks and the revision writer live in `core/docx_roundtrip.py` (no FastAPI or database imports); python-docx has no tracked-changes API, so the writer edits the XML directly
 - `WritingTemplate` model: Per-user quick-access templates (named writing settings, JSON), unique per (user, name); served by `/templates/list`, `/templates/save`, `/templates/delete/{id}`
 
 **src/writing_assistant/app/database.py**: Database configuration:

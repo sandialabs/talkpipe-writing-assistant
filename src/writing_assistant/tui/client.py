@@ -300,6 +300,11 @@ class WritingAssistantClient:
         )
         return str(data.get("message") or "Deleted")
 
+    async def export_docx(self, filename: str) -> bytes:
+        """The Word file ``filename`` was imported from, edits tracked."""
+        response = await self._request("GET", f"/documents/export-docx/{filename}")
+        return response.content
+
     async def download_document(self, filename: str) -> str:
         """The raw JSON text of a saved document (for export)."""
         response = await self._request("GET", f"/documents/download/{filename}")

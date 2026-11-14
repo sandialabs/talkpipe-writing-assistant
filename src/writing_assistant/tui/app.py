@@ -216,8 +216,10 @@ HELP_TEXT = """\
 
 [b]Documents[/b]
   F2      File menu: New, Save, Save As, Open, Delete, Create snapshot,
-          Revert to snapshot, Import, Export, Copy, Account (email,
-          password), Log out
+          Revert to snapshot, Import, Export, Export to Word, Copy,
+          Account (email, password), Log out. Import also takes a Word
+          .docx file (one section per paragraph); Export to Word writes
+          that file back with your edits as tracked changes
   Ctrl+S  Save
   Ctrl+O  Open
   Ctrl+N  New (a title and optional outline; Ctrl+S then stores it in
@@ -2106,6 +2108,7 @@ class EditorScreen(Screen[None]):
             ("revert", "Revert to snapshot"),
             ("import", "Import from file"),
             ("export", "Export to file"),
+            ("export_word", "Export to Word (tracked changes)"),
             ("copy", "Copy document to clipboard"),
             ("account", "Account (email, password)"),
             ("logout", "Log out"),
@@ -2125,6 +2128,7 @@ class EditorScreen(Screen[None]):
             "revert": self.action_revert,
             "import": self.action_import,
             "export": self.action_export,
+            "export_word": self.action_export_word,
             "copy": self.action_copy,
             "account": self.action_account,
             "logout": self.action_logout,
@@ -2600,6 +2604,57 @@ class EditorScreen(Screen[None]):
             return
         self.notify(f"Exported to {path}")
 
+    @work
+    async def action_export_word(self) -> None:
+        """Write the Word file this document came from, edits tracked."""
+        if not self.filename:
+            self.notify(
+                "Export to Word is for documents imported from a Word file "
+                "(File → Import).",
+                severity="warning",
+            )
+            return
+        # The server works from the saved document.
+        if self.dirty and not await self._save_document(self.filename, save_as=False):
+            return
+        try:
+            data = await self.client.export_docx(self.filename)
+        except AuthError:
+            await self._session_expired()
+            return
+        except ApiError as exc:
+            self.notify(exc.message, severity="error", timeout=10)
+            return
+        default_name = f"{Path(self.filename).stem} (edited).docx"
+        path_text = await self.app.push_screen_wait(
+            PromptScreen(
+                "Export to Word",
+                "Write the Word document, with your edits as tracked changes, to",
+                default=str(Path.cwd() / default_name),
+                confirm_label="Export",
+            )
+        )
+        if not path_text:
+            return
+        path = Path(path_text).expanduser()
+        if path.exists():
+            confirmed = await self.app.push_screen_wait(
+                ConfirmScreen(
+                    "Overwrite file",
+                    f"{path} already exists. Overwrite it?",
+                    confirm_label="Overwrite",
+                )
+            )
+            if not confirmed:
+                return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        except OSError as exc:
+            self.notify(f"Could not write {path}: {exc.strerror}", severity="error")
+            return
+        self.notify(f"Exported to {path}")
+
     def action_copy(self) -> None:
         title = self.title_input.value.strip()
         body = self.editor.text
@@ -2806,6 +2861,11 @@ EDITOR_COMMANDS: list[tuple[str, str, str]] = [
     ("revert", "Revert to snapshot", "Load an earlier snapshot into the editor"),
     ("import", "Import from file", "Load a document JSON file"),
     ("export", "Export to file", "Write the document JSON to a file"),
+    (
+        "export_word",
+        "Export to Word (tracked changes)",
+        "Write the imported Word file with your edits as tracked changes",
+    ),
     ("copy", "Copy document to clipboard", "Copy the document text"),
     ("settings", "Settings", "Document and AI settings (F3)"),
     ("templates", "New from template", "Start a document from a template (F4)"),
