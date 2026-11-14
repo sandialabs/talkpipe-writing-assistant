@@ -623,13 +623,12 @@ async def save_document_as(
         if target is not None:
             await db.delete(target)
             await db.flush()
-        if origin is not None:
-            document = await db.scalar(
-                select(Document).where(
-                    Document.user_id == user.id, Document.filename == filename
-                )
+        document = await db.scalar(
+            select(Document).where(
+                Document.user_id == user.id, Document.filename == filename
             )
-            assert document is not None  # nosec B101 - saved just above
+        )
+        if origin is not None and document is not None:
             db.add(
                 DocumentSource(
                     document_id=document.id, name=origin.name, data=origin.data
