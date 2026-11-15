@@ -302,9 +302,27 @@ own JSON. Each paragraph of the Word document becomes one section, so you
 work through it paragraph by paragraph like any other document. The import
 is added to your library under the file's name and opened.
 
+When you are done, **File → Download Word (tracked changes)** (in the
+terminal interface: File → Export to Word) gives you the original file
+back with your edits as tracked changes, by the author "Writing Assistant".
+Open it in Word and accept or reject each change as usual; Track Changes is
+left switched on. The menu item appears only for documents that were
+imported from Word, and the document is saved first.
+
+- Changed paragraphs show the words that were removed and added;
+  paragraphs you did not touch are left exactly as they were. A paragraph
+  that was mostly rewritten is shown as one deletion and one insertion.
+- A section you add becomes a new paragraph, and a section you remove a
+  deleted one. Splitting or merging paragraphs shows up the same way, as
+  whole paragraphs removed and added.
+- New text takes the formatting of the text it replaces, or of the text
+  before it. Formatting applied to part of a rewritten passage (one bold
+  word, say) is not carried into the replacement.
+
 - Only the paragraphs of the document body are shown. Tables, headers and
   footers, footnotes, text boxes and images are not, and headings and list
-  items appear as ordinary paragraphs.
+  items appear as ordinary paragraphs. All of it is still in the file you
+  download.
 - The original file is stored unchanged with the document (Save As keeps it
   with the copy; deleting the document deletes it).
 - A file with tracked changes or comments is refused: accept or reject the
@@ -554,7 +572,7 @@ a server default, leave the source on "Server default" and the model blank
 | `Ctrl+U` | Use the suggestion as the section's text (for Ideas, which are advice rather than prose, it asks first) |
 | `Ctrl+S` | Save (asks for a library name the first time — the document is stored on the server, shared with the web UI, not written to a file here; use File → Export for a file) |
 | `Ctrl+N` / `Ctrl+O` | New document (a title and optional outline; `Ctrl+S` then stores it in your library) / Open a document from your library (type to filter the list by name or title; `Up`/`Down` and `Enter` pick one) |
-| `F2` | File menu: New, Save, Save As, Open, Delete, Create snapshot, Revert to snapshot, Import, Export, Copy, Account (change email or password), Log out |
+| `F2` | File menu: New, Save, Save As, Open, Delete, Create snapshot, Revert to snapshot, Import, Export, Export to Word, Copy, Account (change email or password), Log out |
 | `F3` | Settings: writing style, tone, audience, context, directive, word limit (and, below them, **Save as Template** / Apply / Delete for quick-access templates); AI source/model, Server URL, API key, environment variables, Test Connection |
 | `F4` | Templates: start a new document from a saved template (see [Quick-access templates](#quick-access-templates)). The open document is saved first when it has a library name; otherwise the Save / Discard / Cancel prompt appears |
 | `F1` | Help |
@@ -576,7 +594,7 @@ The login token is remembered in `~/.writing_assistant/tui_session.json`
 skips the login screen and reopens the last document at the section you
 were working on. `writing-assistant-tui --logout` forgets the saved
 session and starts at the login screen. Import also takes the path of a
-Word `.docx` file (see [Working on a Word document](#working-on-a-word-document)).
+Word `.docx` file, and Export to Word writes it back with tracked changes (see [Working on a Word document](#working-on-a-word-document)).
 Import/Export use the same JSON
 document format as the web UI, so files move between the two freely:
 Export writes that JSON to the path you give (the default is the document's

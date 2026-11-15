@@ -326,6 +326,21 @@ async def test_import_word_document_opens_it_from_the_library(tui_app, tmp_path)
         reply = await editor.client._json("GET", "/documents/load/copy.json")
         assert reply["word_source"] == "Minutes.docx"
 
+        # Export to Word saves the edit, then writes it as a tracked change.
+        textarea = editor.query_one("#editor", TextArea)
+        textarea.load_text("First paragraph.\n\nSecond paragraph, edited.")
+        await _settle(pilot)
+        out_path = tmp_path / "out" / "edited.docx"
+        editor.action_export_word()
+        await _settle(pilot)
+        app.screen.query_one("#value", Input).value = str(out_path)
+        await pilot.click("#confirm")
+        await _settle(pilot)
+        exported = docx.Document(str(out_path))
+        inserted = exported.element.body.xpath(".//w:ins//w:t/text()")
+        assert "".join(inserted) == ", edited"
+        assert not editor.dirty
+
         # A file Word cannot have written is reported, not opened.
         bad_path = tmp_path / "bad.docx"
         bad_path.write_text("not a word file")
@@ -335,6 +350,23 @@ async def test_import_word_document_opens_it_from_the_library(tui_app, tmp_path)
         await pilot.click("#confirm")
         await _settle(pilot)
         assert editor.filename == "copy.json"
+
+
+async def test_export_to_word_needs_a_document_imported_from_word(tui_app, tmp_path):
+    app = tui_app
+    async with app.run_test(size=SIZE) as pilot:
+        editor = await _register_and_login(pilot, app)
+        editor.action_export_word()
+        await _settle(pilot)
+        assert isinstance(app.screen, EditorScreen)  # no path prompt
+
+        editor.query_one("#editor", TextArea).load_text("Typed here.")
+        editor._save_as("plain.json", save_as=True)
+        await _settle(pilot)
+        editor.action_export_word()
+        await _settle(pilot)
+        assert isinstance(app.screen, EditorScreen)
+        assert list(tmp_path.glob("*.docx")) == []
 
 
 async def test_settings_dialog_saves_document_metadata_and_defaults(tui_app):

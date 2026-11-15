@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import (
     Depends,
@@ -24,6 +25,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
@@ -745,6 +747,46 @@ async def download_document(
         raise HTTPException(
             status_code=500, detail="Failed to download document"
         ) from e
+
+
+@app.get("/documents/export-docx/{filename}")
+async def export_docx(
+    filename: str,
+    user: User = Depends(current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+) -> Response:
+    """The Word file a document was imported from, edits as tracked changes.
+
+    Works from the saved document, so a client saves before asking.
+    """
+    source = await _word_source(db, user, filename)
+    if source is None:
+        raise HTTPException(
+            status_code=404, detail="This document was not imported from a Word file."
+        )
+    result = await db.execute(
+        select(Document.content).where(
+            Document.user_id == user.id, Document.filename == filename
+        )
+    )
+    try:
+        text = json.loads(result.scalar_one()).get("content") or ""
+        data = await run_in_threadpool(
+            docx_roundtrip.export_tracked, source.data, str(text)
+        )
+    except Exception as e:
+        logger.exception(f"Error exporting {filename} to Word: {e}")
+        raise HTTPException(
+            status_code=500, detail="Failed to write the Word document"
+        ) from e
+    name = f"{Path(source.name).stem} (edited).docx"
+    return Response(
+        content=data,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ),
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
 
 
 @app.get("/documents/load/{filename}")
