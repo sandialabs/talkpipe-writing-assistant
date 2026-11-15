@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import uuid
@@ -12,7 +13,17 @@ from datetime import UTC
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request, Response
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
@@ -26,7 +37,7 @@ from talkpipe.util.config import reset_config as reset_talkpipe_config
 from talkpipe_vault.apps import access_control
 
 from .. import DIST_NAME, __version__
-from ..core import ai_connection
+from ..core import ai_connection, docx_roundtrip
 from ..core import callbacks as cb
 from ..core import references as refs
 from ..core.definitions import Metadata
@@ -38,7 +49,15 @@ from .auth import (
     get_user_manager,
 )
 from .database import create_db_and_tables, get_async_session, get_session_maker
-from .models import Document, DocumentSnapshot, User, WritingTemplate, iso_utc, utcnow
+from .models import (
+    Document,
+    DocumentSnapshot,
+    DocumentSource,
+    User,
+    WritingTemplate,
+    iso_utc,
+    utcnow,
+)
 from .schemas import (
     EmailChange,
     PasswordChange,
@@ -583,12 +602,115 @@ async def save_document(
 async def save_document_as(
     filename: str = Form(...),
     document_data: str = Form(...),
+    copy_source_from: str | None = Form(default=None),
     user: User = Depends(current_active_user),
     db: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
-    """Save document with a new filename."""
+    """Save document with a new filename.
+
+    ``copy_source_from`` names the document being saved under the new name
+    (omitted when it was never saved). The copy gets that document's stored
+    Word file, or none if there is none, so a later Word export never
+    rewrites a file the text did not come from.
+    """
     # Reuse the save_document logic
-    return await save_document(filename, document_data, user, db)
+    result = await save_document(filename, document_data, user, db)
+    if copy_source_from != filename:
+        origin = (
+            await _word_source(db, user, copy_source_from) if copy_source_from else None
+        )
+        target = await _word_source(db, user, filename)
+        if target is not None:
+            await db.delete(target)
+            await db.flush()
+        document = await db.scalar(
+            select(Document).where(
+                Document.user_id == user.id, Document.filename == filename
+            )
+        )
+        if origin is not None and document is not None:
+            db.add(
+                DocumentSource(
+                    document_id=document.id, name=origin.name, data=origin.data
+                )
+            )
+        await db.commit()
+    return result
+
+
+async def _word_source(
+    db: AsyncSession, user: User, filename: str
+) -> DocumentSource | None:
+    """The stored Word file of the user's document ``filename``, if any."""
+    result = await db.execute(
+        select(DocumentSource)
+        .join(Document)
+        .where(Document.user_id == user.id, Document.filename == filename)
+    )
+    return result.scalar_one_or_none()
+
+
+@app.post("/documents/import-docx")
+async def import_docx(
+    file: UploadFile = File(...),
+    user: User = Depends(current_active_user),
+    db: AsyncSession = Depends(get_async_session),
+) -> dict[str, Any]:
+    """Create a document from a Word file, one section per paragraph.
+
+    The upload is stored unchanged beside the new document so that a Word
+    export can write the edits back into it.
+    """
+    data = await file.read(docx_roundtrip.MAX_DOCX_BYTES + 1)
+    if len(data) > docx_roundtrip.MAX_DOCX_BYTES:
+        limit = docx_roundtrip.MAX_DOCX_BYTES // (1024 * 1024)
+        raise HTTPException(
+            status_code=413, detail=f"The file is larger than the {limit} MB limit."
+        )
+    try:
+        text = docx_roundtrip.extract_text(data)
+    except docx_roundtrip.DocxError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    source_name = Path(file.filename or "document.docx").name
+    title = Path(source_name).stem
+    stem = re.sub(r"[^\w .-]", "_", title).strip(" .") or "document"
+    result = await db.execute(
+        select(Document.filename).where(Document.user_id == user.id)
+    )
+    taken = set(result.scalars())
+    filename = f"{stem}.json"
+    number = 2
+    while filename in taken:
+        filename = f"{stem}-{number}.json"
+        number += 1
+
+    now = iso_utc(utcnow())
+    content = {
+        "title": title,
+        "content": text,
+        "sections": [],
+        "metadata": {},
+        "created_at": now,
+        "updated_at": now,
+    }
+    try:
+        document = Document(
+            user_id=user.id,
+            filename=filename,
+            title=title,
+            content=json.dumps(content),
+            source=DocumentSource(name=source_name, data=data),
+        )
+        db.add(document)
+        await db.commit()
+    except Exception as e:
+        await db.rollback()
+        logger.exception(f"Error importing Word document {source_name}: {e}")
+        raise HTTPException(
+            status_code=500, detail="Failed to import the document"
+        ) from e
+    return {"status": "success", "filename": filename}
 
 
 @app.get("/documents/download/{filename}")
@@ -645,8 +767,14 @@ async def load_document_by_filename(
 
         # Parse JSON content
         document_data = json.loads(doc.content)
+        source = await _word_source(db, user, filename)
 
-        return {"status": "success", "document": document_data}
+        return {
+            "status": "success",
+            "document": document_data,
+            # Name of the Word file this document was imported from, if any.
+            "word_source": source.name if source else None,
+        }
 
     except json.JSONDecodeError as e:
         logger.exception(f"Invalid JSON in document {filename}: {e}")

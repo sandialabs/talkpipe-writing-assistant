@@ -296,6 +296,47 @@ async def test_new_document_import_export_and_delete(tui_app, tmp_path):
         assert await editor.client.list_documents() == []
 
 
+async def test_import_word_document_opens_it_from_the_library(tui_app, tmp_path):
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph("First paragraph.")
+    document.add_paragraph("Second paragraph.")
+    word_path = tmp_path / "Minutes.docx"
+    document.save(str(word_path))
+
+    app = tui_app
+    async with app.run_test(size=SIZE) as pilot:
+        editor = await _register_and_login(pilot, app)
+        editor.action_import()
+        await _settle(pilot)
+        app.screen.query_one("#value", Input).value = str(word_path)
+        await pilot.click("#confirm")
+        await _settle(pilot)
+        assert editor.filename == "Minutes.json"
+        assert editor.title_input.value == "Minutes"
+        assert (
+            editor.query_one("#editor", TextArea).text
+            == "First paragraph.\n\nSecond paragraph."
+        )
+
+        # Save As keeps the Word file with the copy.
+        editor._save_as("copy.json", save_as=True)
+        await _settle(pilot)
+        reply = await editor.client._json("GET", "/documents/load/copy.json")
+        assert reply["word_source"] == "Minutes.docx"
+
+        # A file Word cannot have written is reported, not opened.
+        bad_path = tmp_path / "bad.docx"
+        bad_path.write_text("not a word file")
+        editor.action_import()
+        await _settle(pilot)
+        app.screen.query_one("#value", Input).value = str(bad_path)
+        await pilot.click("#confirm")
+        await _settle(pilot)
+        assert editor.filename == "copy.json"
+
+
 async def test_settings_dialog_saves_document_metadata_and_defaults(tui_app):
     app = tui_app
     async with app.run_test(size=SIZE) as pilot:

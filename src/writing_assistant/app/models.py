@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -143,6 +144,12 @@ class Document(Base):
     snapshots: Mapped[list["DocumentSnapshot"]] = relationship(
         "DocumentSnapshot", back_populates="document", cascade="all, delete-orphan"
     )
+    source: Mapped["DocumentSource | None"] = relationship(
+        "DocumentSource",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
 
     def __repr__(self) -> str:
         return f"<Document(id={self.id}, filename={self.filename}, user_id={self.user_id})>"
@@ -179,6 +186,37 @@ class DocumentSnapshot(Base):
 
     def __repr__(self) -> str:
         return f"<DocumentSnapshot(id={self.id}, name={self.snapshot_name}, document_id={self.document_id})>"
+
+
+class DocumentSource(Base):
+    """The Word file a document was imported from, kept byte for byte.
+
+    The editor works on plain text, so the original ``.docx`` is stored
+    untouched: a later Word export rewrites only the changed text inside it,
+    which keeps the styles, images, tables and headers the editor never saw.
+    """
+
+    __tablename__ = "document_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    # The uploaded file's name, e.g. "report.docx".
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, nullable=False
+    )
+
+    document: Mapped[Document] = relationship("Document", back_populates="source")
+
+    def __repr__(self) -> str:
+        return f"<DocumentSource(id={self.id}, name={self.name}, document_id={self.document_id})>"
 
 
 class WritingTemplate(Base):

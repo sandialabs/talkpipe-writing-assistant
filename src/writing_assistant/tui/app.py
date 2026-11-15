@@ -2316,7 +2316,10 @@ class EditorScreen(Screen[None]):
     async def _save_document(self, filename: str, *, save_as: bool) -> bool:
         try:
             message = await self.client.save_document(
-                filename, self._document_payload(), save_as=save_as
+                filename,
+                self._document_payload(),
+                save_as=save_as,
+                copy_source_from=self.filename,
             )
         except AuthError:
             await self._session_expired()
@@ -2520,7 +2523,8 @@ class EditorScreen(Screen[None]):
         path_text = await self.app.push_screen_wait(
             PromptScreen(
                 "Import",
-                "Path to a document JSON file (exported from the writing assistant)",
+                "Path to a document JSON file (exported from the writing "
+                "assistant) or a Word .docx file",
                 placeholder="~/Documents/my-document.json",
                 confirm_label="Import",
             )
@@ -2528,6 +2532,9 @@ class EditorScreen(Screen[None]):
         if not path_text:
             return
         path = Path(path_text).expanduser()
+        if path.suffix.lower() == ".docx":
+            await self._import_docx(path)
+            return
         try:
             data = json.loads(path.read_text())
         except OSError as exc:
@@ -2545,6 +2552,21 @@ class EditorScreen(Screen[None]):
         self._load_document_data(data)
         self._mark_dirty(True)
         self.notify(f'Imported "{path.name}" — use Save to store it on the server.')
+
+    async def _import_docx(self, path: Path) -> None:
+        """Send a Word file to the server and open the document it creates."""
+        try:
+            filename = await self.client.import_docx(path.name, path.read_bytes())
+        except OSError as exc:
+            self.notify(f"Could not read {path}: {exc.strerror}", severity="error")
+            return
+        except AuthError:
+            await self._session_expired()
+            return
+        except ApiError as exc:
+            self.notify(exc.message, severity="error", timeout=10)
+            return
+        await self._open_document(filename)
 
     @work
     async def action_export(self) -> None:
