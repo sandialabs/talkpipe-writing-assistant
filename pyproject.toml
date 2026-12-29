@@ -35,7 +35,11 @@ classifiers = [
 # not change what actually installs -- raise a floor when a new advisory
 # lands, do not lower one.
 dependencies = [
-    "talkpipe[all]>=1.1.0",  # security floor: brings pypdf>=6.19.0
+    # 1.5 is where a segment declares its category and item types, which is
+    # what places findReferences and formatReferences in the Composer.
+    # `libraries` is everything but the Composer's Qt, which a server does
+    # not need.
+    "talkpipe[libraries]>=1.5.0b2",
     # The reference library: a folder indexed and searched with the vault's
     # folder mode (indexFolder, vaultSearch, vaultAgentSearch). It brings
     # talkpipe-agents, which runs the agent that researches the library.

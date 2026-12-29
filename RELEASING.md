@@ -31,7 +31,7 @@ MAJOR for changes that break any of those.
 
 1. **Check the tree.** `main` is up to date, CI is green on it, and the
    working tree is clean.
-2. **TalkPipe floor.** The `talkpipe[all]>=…` floor in `pyproject.toml`
+2. **TalkPipe floor.** The `talkpipe[libraries]>=…` floor in `pyproject.toml`
    names the lowest TalkPipe release this version works with. If this
    release relies on newer library API, raise the floor (and `uv lock`)
    before anything else, so the changelog and the tests describe the same

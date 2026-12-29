@@ -19,7 +19,9 @@ references.
 
 Two segments are registered for use in other pipelines: ``findReferences``
 (paragraph item in, :class:`References` set on it) and ``formatReferences``
-(search hits in, :class:`References` out).
+(search hits in, :class:`References` out). Each declares what it is for and
+what it takes and emits, which is how talkpipe's type check and the
+ChatterLang Composer place it.
 """
 
 from __future__ import annotations
@@ -34,8 +36,32 @@ from typing import Annotated, Any
 from talkpipe.chatterlang import register_segment
 from talkpipe.pipe import field_segment, segment
 from talkpipe.pipe.basic import fillTemplate
+from talkpipe.pipe.category import declare_category
+from talkpipe.pipe.check import CheckFailed, declare_check
+from talkpipe.pipe.signature import (
+    INPUT,
+    IO,
+    STR,
+    Assigns,
+    ConfiguredBy,
+    FieldRole,
+    FieldSpec,
+    ListOf,
+    MapOf,
+    Params,
+    PathStr,
+    Record,
+    Requires,
+    With,
+    declare_io,
+    field_io,
+    from_annotation,
+    union,
+)
+from talkpipe.search.abstract import SearchResult
 from talkpipe_vault.pipelines import folder_index
 from talkpipe_vault.pipelines.agent_search import AgentVaultSearch
+from talkpipe_vault.pipelines.config import CHAT_MODEL, CHAT_SOURCE
 from talkpipe_vault.pipelines.vault_search import VaultSearch
 
 logger = logging.getLogger(__name__)
@@ -90,7 +116,81 @@ class References:
     note: str = ""
 
 
+# ---------------------------------------------------------------------------
+# What the segments declare to talkpipe. Nothing here runs with a pipeline.
+
+# References is a dataclass, which talkpipe cannot describe from an
+# annotation, so its fields are listed.
+REFERENCES = Record(
+    fields={
+        "text": FieldSpec(
+            STR,
+            FieldRole.CONTENT,
+            primary=True,
+            description="The passages as a block for a prompt, or empty",
+        ),
+        "sources": FieldSpec(
+            ListOf(MapOf(STR)),
+            FieldRole.METADATA,
+            description="Title, source and snippet of each passage",
+        ),
+        "note": FieldSpec(
+            STR, FieldRole.METADATA, description="Why nothing was found, or empty"
+        ),
+    },
+    open=False,
+    extensible=False,
+    name="References",
+    py=References,
+)
+
+_HITS = ListOf(from_annotation(SearchResult))
+# vaultSearch emits the hits; vaultAgentSearch an outcome that holds them
+_HITS_OR_OUTCOME = union(
+    _HITS,
+    Record(
+        fields={"results": FieldSpec(_HITS, FieldRole.CONTENT, primary=True)},
+        open=True,
+    ),
+)
+
+
+def _format_references_io(p: Params) -> IO:
+    return field_io(p, _HITS_OR_OUTCOME, REFERENCES)
+
+
+def _find_references_io(p: Params) -> IO:
+    """A paragraph item in; the same item out with the References on it."""
+    reads = (Requires(STR, path="text"), Requires(STR, path="title", lenient=True))
+    name = p["set_as"]
+    if not isinstance(name, str) or not name:
+        return IO((*reads, Assigns("references", "set_as")), INPUT)
+    return IO((*reads, Assigns(name, "set_as")), With(INPUT, name, REFERENCES))
+
+
+def _check_library(params: Any) -> str:
+    """Whether every folder of the library is there and indexed."""
+    named = params["folder"]
+    folders = [named] if isinstance(named, str) else list(named or [])
+    if not folders:
+        raise CheckFailed("no reference library folder is named")
+    for folder in folders:
+        if not os.path.isdir(os.path.expanduser(folder)):
+            raise CheckFailed(f"{folder} does not exist. Check the path.")
+        if folder_index.find_index_path(folder) is None:
+            raise CheckFailed(
+                f"{folder} has not been indexed yet. Run indexFolder on it first."
+            )
+    return f"{', '.join(folders)} can be searched"
+
+
 @register_segment("formatReferences")
+@declare_category(
+    "search",
+    title="Turn search hits into references",
+    words="format cite sources passages library notes prompt",
+)
+@declare_io(_format_references_io)
 @field_segment()
 def format_references(
     hits: Annotated[
@@ -247,6 +347,13 @@ def _lookup(
 
 
 @register_segment("findReferences")
+@declare_category(
+    "search",
+    title="Find references for a paragraph",
+    words="reference library notes sources cite passages background research",
+)
+@declare_io(_find_references_io)
+@declare_check(_check_library, depends_on=("folder",))
 @segment()
 def find_references(
     items: Annotated[
@@ -255,7 +362,7 @@ def find_references(
         "the document's 'title'",
     ],
     folder: Annotated[
-        str | list[str],
+        PathStr | list[PathStr],
         "The reference library: a folder with a folder-mode index, or a list "
         "of them to search together",
     ],
@@ -263,10 +370,14 @@ def find_references(
         str, "'agent' (an agent researches the library) or 'search' (one search)"
     ] = "agent",
     chat_source: Annotated[
-        str | None, "Source of the agent's model; None uses the configured one"
+        str | None,
+        "Source of the agent's model; None uses the configured one",
+        ConfiguredBy("default_model_source", CHAT_SOURCE),
     ] = None,
     chat_model: Annotated[
-        str | None, "The agent's model; None uses the configured one"
+        str | None,
+        "The agent's model; None uses the configured one",
+        ConfiguredBy("default_model_name", CHAT_MODEL),
     ] = None,
     set_as: Annotated[str, "Field the References are set on"] = "references",
     limit: Annotated[int, "Most passages to keep"] = DEFAULT_LIMIT,

@@ -55,6 +55,15 @@ release are grouped by kind rather than listed in the order they landed.
   screen against such a server, and `/health` reports the mode so that a
   second launch in the other mode starts its own server instead of opening
   the running one.
+- **The two segments work in the ChatterLang Composer.** `findReferences`
+  and `formatReferences` declare what they are for and what they take and
+  emit, as TalkPipe 1.5 asks. They are listed under "Search documents"
+  with titles of their own; `formatReferences` is offered after
+  `vaultSearch` and `vaultAgentSearch`, `findReferences` after an item
+  with a `text` field, and a following step is told it gets a
+  `References` (`text`, `sources`, `note`). Run ▸ Test Selected Step on
+  `findReferences` says whether its library folder exists and is indexed,
+  and the agent's model can be left to the settings.
 
 ### Changed
 
@@ -65,7 +74,13 @@ release are grouped by kind rather than listed in the order they landed.
 ### Dependencies
 
 - New dependency `talkpipe-vault` (1.3.0 or later), which brings
-  `talkpipe-agents`; the installed TalkPipe is therefore 1.2.0 or later.
+  `talkpipe-agents`.
+- TalkPipe 1.5.0b2 or later is required, for the declarations the two
+  segments make. That is a pre-release, so this version can only be
+  released as a pre-release until TalkPipe 1.5.0 is final. The dependency
+  is now `talkpipe[libraries]`, which is everything but the Composer's Qt;
+  talkpipe-vault 1.3.0 still asks for `talkpipe[all]`, so Qt is installed
+  until the vault's next release.
 - `safety` and the floors that existed only for it (Authlib, joserfc, nltk)
   are no longer in the `dev` and `security` extras: every safety release
   requires `filelock<4.0`, below the 4.2.1 that talkpipe-vault requires, so

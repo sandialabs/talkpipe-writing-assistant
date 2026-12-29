@@ -786,7 +786,8 @@ src/writing_assistant/
   `findReferences[folder=..., lookup="agent"|"search"]` sets what a library
   (a folder, or in the pipe API a list of folders) says about a paragraph
   item (`text`, `title`) on it, and
-  `formatReferences` turns search hits into a prompt block and a source list
+  `formatReferences` turns search hits into a prompt block and a source list.
+  Both are listed under "Search documents" in the ChatterLang Composer.
 
 ### Customizing Generation
 

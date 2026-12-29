@@ -63,6 +63,65 @@ def test_segments_are_reachable_from_chatterlang():
     assert compiler.compile('findReferences[folder="/nowhere", lookup="search"]')
 
 
+def test_segments_declare_what_they_are_for_and_what_they_emit():
+    """talkpipe 1.5 and its Composer place a segment by these: where it is
+    listed, what can come before and after it, and which settings fill in
+    a parameter left unset."""
+    from talkpipe import catalog
+    from talkpipe.pipe.signature import describe
+
+    for name, params in (("findReferences", {"folder": "f"}), ("formatReferences", {})):
+        signature = catalog.signature_of(name, **params)
+        assert signature.category == "search", name
+        assert signature.title, name
+        assert signature.words, name
+        assert signature.declared, name
+    found = describe(catalog.signature_of("findReferences", folder="f").io.emits)
+    assert found.startswith("the input item with 'references': References {")
+    assert "text: str" in found
+    assert "sources: list[" in found
+    assert describe(catalog.signature_of("formatReferences").io.emits).startswith(
+        "References {"
+    )
+    renamed = catalog.signature_of("findReferences", folder="f", set_as="refs")
+    assert "'refs'" in describe(renamed.io.emits)
+
+    # a paragraph item fits; plain text does not, and is not pointed anywhere
+    after_item = {
+        c.name: c
+        for c in catalog.can_follow(
+            'INPUT FROM echo[data="p"] | toDict[field_list="_:text"]'
+        )
+    }
+    assert after_item["findReferences"].fit in ("yes", "possible")
+    after_text = {c.name: c for c in catalog.can_follow('INPUT FROM echo[data="p"]')}
+    assert "findReferences" not in after_text
+
+    by_name = {p["name"]: p for p in catalog.parameters_of("findReferences")}
+    assert by_name["chat_model"]["configured_by"] == "default_model_name"
+    assert by_name["chat_source"]["configured_by"] == "default_model_source"
+    assert by_name["folder"]["format"] == "path"
+
+
+def test_the_check_says_whether_the_library_can_be_searched(
+    indexed_library, second_library, tmp_path
+):
+    from talkpipe import catalog
+
+    def check(folder):
+        return catalog.check_component("findReferences", folder=str(folder))
+
+    ready = check(indexed_library)
+    assert ready.ok
+    assert "can be searched" in ready.message
+    unindexed = check(second_library)
+    assert not unindexed.ok
+    assert "indexed" in unindexed.message
+    missing = check(tmp_path / "nowhere")
+    assert not missing.ok
+    assert "does not exist" in missing.message
+
+
 # --- indexing and status ---------------------------------------------------
 
 
