@@ -93,6 +93,16 @@ release are grouped by kind rather than listed in the order they landed.
 - The `dev` extra moves ruff to the 0.17 series (`>=0.17.0,<0.18`), with
   the ruff-pre-commit hook on v0.17.0 to match. The code needed no changes
   for the new release's rules or formatting.
+- CI tests on Python 3.14 and 3.15 as well as 3.11 to 3.13, and the
+  package lists them among its supported versions.
+- `RELEASING.md` and the release checklist follow the same two halves as
+  TalkPipe's, talkpipe-agents' and TalkPipe Vault's: preparation, which an
+  agent can do, and publication, which a person does. They add the alpha
+  kind, the TalkPipe Vault floor, the signature-checked test run, the
+  security scans, the Composer check, and the push of `main` and the tag
+  to both hosts.
+- A value from a pipeline is annotated where the newest mypy the `dev`
+  extra allows (2.5) reports it as untyped.
 
 ## 1.1.3 (2026-11-13)
 

@@ -4,79 +4,176 @@ There is no version string to bump. The package version is derived from the
 git tag by `setuptools_scm`, so a release is a tag plus a published release
 that triggers the publish workflow.
 
-This plan assumes the TalkPipe release the assistant depends on is already
-out and working — its own release checklist covers the library. What it
-does **not** assume is that the assistant still works on top of it: the
-automated suite exercises the plumbing, but the application must be tried
-by hand, against a real model, before the tag goes on. Do not skip the
-manual section.
+This plan assumes the TalkPipe and TalkPipe Vault releases the assistant
+depends on are already out and working: their own release checklists cover
+them. What it does **not** assume is that the assistant still works on top
+of them: the automated suite exercises the plumbing, but the application
+must be tried, against a real model, before the tag goes on. Do not skip
+the manual section.
+
+The procedure is the same as TalkPipe's, talkpipe-agents' and the vault's,
+with the application test and the upgrade check added. The suite is
+released in the order TalkPipe, talkpipe-agents, TalkPipe Vault, then the
+assistant.
+
+## Who does what
+
+A release has two halves. **Preparation** is everything that can be checked
+before a tag exists, and an agent can do all of it. **Publication** is the
+tag, the pushes and the GitHub release, and a person does it. In a regular
+release the agent never creates or pushes a tag, never pushes to `stable`,
+never pushes to GitHub and never publishes a release. The one exception is
+the [security hotfix](#security-hotfix-releases).
+
+A release is driven by a release issue, opened from the *Release Checklist*
+template, or by a person asking for it. A person may of course do the
+preparation too: the steps are the same.
 
 ## Tag conventions
 
-Tags are PEP 440 versions with a `v` prefix, on `main`:
+Tags are PEP 440 versions with a `v` prefix. The kind of release decides
+where it may be tagged:
 
-| Kind              | Tag          | Example      |
-|-------------------|--------------|--------------|
-| Final             | `vX.Y.Z`     | `v1.0.0`     |
-| Beta              | `vX.Y.ZbN`   | `v1.0.0b3`   |
-| Release candidate | `vX.Y.ZrcN`  | `v1.0.0rc1`  |
+| Kind              | Tag         | Example     | Tagged on                      | `stable`         |
+|-------------------|-------------|-------------|--------------------------------|------------------|
+| Alpha             | `vX.Y.ZaN`  | `v1.2.0a1`  | `main` or a feature branch     | does not move    |
+| Beta              | `vX.Y.ZbN`  | `v1.2.0b1`  | `main` only                    | does not move    |
+| Release candidate | `vX.Y.ZrcN` | `v1.2.0rc1` | `main` only                    | does not move    |
+| Final             | `vX.Y.Z`    | `v1.2.0`    | `main`, then `stable` advanced | moves to the tag |
 
-Do not use other spellings (`v1.0.0-beta.1`, `v1.0.0.b1`) — they only make
-version sorting harder. The assistant follows [semantic
-versioning](https://semver.org/): PATCH for fixes only, MINOR for new
-features that keep existing databases, settings, and the REST API working,
-MAJOR for changes that break any of those.
+- Do not use other spellings (`v1.0.0-beta.1`, `v1.0.0.b1`): they only make
+  version sorting harder.
+- A beta or a release candidate says the work is on `main`. Work that is
+  still on a branch can only be an alpha, tagged on that branch.
+- A final release and `stable` always agree: `stable`, the repository's
+  default branch, is advanced to the tag in the same sitting.
+- The assistant follows [semantic versioning](https://semver.org/): PATCH
+  for fixes only, MINOR for new features that keep existing databases,
+  settings, and the REST API working, MAJOR for changes that break any of
+  those.
 
-## Steps
+## Preparation (agent)
 
-1. **Check the tree.** `main` is up to date, CI is green on it, and the
-   working tree is clean.
-2. **TalkPipe floor.** The `talkpipe[libraries]>=…` floor in `pyproject.toml`
-   names the lowest TalkPipe release this version works with. If this
-   release relies on newer library API, raise the floor (and `uv lock`)
-   before anything else, so the changelog and the tests describe the same
-   install.
-3. **Database migrations.** If the models changed, an Alembic migration
-   must be committed and the upgrade check below must pass against a
+The work happens on a topic branch `chore/release-X.Y.Z` off `main`, with a
+merge request back into it. A step that fails stops the release: report it
+rather than working around it. A fix to the code goes through a merge
+request of its own, and the preparation starts again afterwards.
+
+1. **Check the request.** The version is a valid tag of the stated kind and
+   higher than the last tag on that line, and the kind is allowed on the
+   branch (table above). `main` is up to date, its working tree is clean,
+   and its latest CI run is green.
+2. **TalkPipe floors.** The `talkpipe[libraries]>=…` and `talkpipe-vault>=…`
+   floors in `pyproject.toml` name the lowest releases this version works
+   with, and those releases are on PyPI. A release that needs newer ones
+   raises the floors and re-locks (`uv lock`) in a merge request of its own
+   first. A pre-release floor (`talkpipe[libraries]>=1.5.0b2`) is allowed
+   in a pre-release only: a final release of the assistant waits for final
+   releases of both.
+3. **Database migrations.** If the models changed, an Alembic migration is
+   committed, and the upgrade check in the manual section passes against a
    database from the previous release.
 4. **Changelog.** Rename the `## Unreleased` section in `CHANGELOG.md` to
    `## X.Y.Z (YYYY-MM-DD)` and add a fresh empty `## Unreleased` above it.
-   Land that, together with any floor change, through the normal branch →
-   merge request flow.
-5. **Test the application by hand** (below) on the merge commit, in a fresh
-   environment. Fix anything found through another merge request and come
-   back to this step; do not tag a build that was not tried.
-6. **Tag** the merge commit on `main` and push the tag:
+   This is the only change in the merge request, unless a later step turns
+   up an error in the documentation.
+5. **Tests and the code-quality gate.** `pytest`, then
+   `TALKPIPE_CHECK_SIGNATURES=1 pytest`, `ruff check .`,
+   `ruff format --check .`, `mypy` and `uv lock --check`. CI installs the
+   newest tools its ranges allow, so run the gate with those as well as
+   with the locked ones.
+6. **Security.** `bandit` and `safety` the way the `security-scan` job runs
+   them: the tools in an environment of their own, scanning the packages of
+   a second one that holds the assistant.
+7. **Build.** The tag does not exist yet, so give the build the version:
+
+   ```bash
+   SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z python -m build
+   twine check dist/*
+   ```
+
+   The wheel holds the templates and the static files.
+8. **Fresh install.** Install the built wheel in a new environment,
+   resolved from PyPI the way a user's install is (not from the lock).
+   Check that the installed version is `X.Y.Z` and that importing
+   `talkpipe` alone registers `findReferences` and `formatReferences`.
+   Steps 9 to 11 run in this environment, against the wheel and not the
+   checkout.
+9. **Test the application** ([below](#manual-application-test)), with a
+   real chat model. An agent carries out everything there that a command, an
+   HTTP request or a scripted terminal can show, and says in its report
+   what it could only check that way (a page's look, a click) so the person
+   knows what is left to try by hand.
+10. **The Composer.** For a release that changes the two segments or what
+    they declare, with `talkpipe[composer]` added to the environment: both
+    are in the Composer's component list under "Search documents" with a
+    title; `formatReferences` is offered after `vaultSearch`; a script
+    that uses `findReferences` on an indexed folder runs
+    (`chatterlang_script`) and prints the passages; and **Check** on a
+    `findReferences` step reports a missing folder, an unindexed one and an
+    indexed one correctly.
+11. **Documentation examples.** Run every example that this release added
+    or changed in the README, as written.
+12. **Container.** Build the image and run it as the manual section says.
+    It must not contain Qt (`pip list` in the image shows no PySide6) once
+    the vault floor is a release that asks for `talkpipe[libraries]`.
+13. **Report.** Push the merge request and report, on the release issue
+    when there is one: the result of each step with its evidence (commands,
+    counts), the model used, anything that could not be run and why, the
+    merge request link, and the publication commands below with the version
+    filled in.
+
+## Publication (person)
+
+1. **Review** the report and the merge request, and merge it. Try by hand
+   whatever the report says an agent could not see, in the web interface
+   and the terminal interface.
+2. **Wait for CI** on the merge commit to pass.
+3. **Push to GitHub and resolve any CI/CD issues.** Push `main` and wait
+   for CI there; it runs jobs the self-hosted server skips. Nothing copies
+   commits between the two hosts. A fix goes through a merge request like
+   any other change, and steps 2 and 3 repeat on the new commit, so the tag
+   lands on a commit that passes on both hosts.
+
+   ```bash
+   git push github main
+   ```
+
+4. **Tag** the merge commit on `main` and push the tag to both hosts:
 
    ```bash
    git checkout main && git pull
    git tag -a vX.Y.Z -m "vX.Y.Z"
    git push origin vX.Y.Z
+   git push github vX.Y.Z
    ```
 
-   Then advance `stable`, the repository's default branch, to the release.
-   `stable` only ever points at a full release, so skip this for betas and
-   release candidates:
+5. **Advance `stable`**, for a final release only. `stable` only ever
+   points at a full release, so skip this for alphas, betas and release
+   candidates:
 
    ```bash
    git push origin vX.Y.Z^{commit}:stable
+   git push github vX.Y.Z^{commit}:stable
    ```
 
-7. **Publish a release** for the tag on GitHub (*Releases → Draft a new
-   release*). The CI workflow's
-   `release: published` trigger runs `publish-package`, which builds the
-   sdist and wheel, `twine check`s them, and uploads to PyPI with the
-   `PYPI_API_TOKEN` repository secret; the container job (GitHub only)
-   pushes `ghcr.io/sandialabs/talkpipe-writing-assistant:<version>` plus
-   `latest` (final) or `experimental` (pre-release), for amd64 and arm64.
-   Mark betas and release candidates as pre-releases. Watch the run finish.
-8. **Verify** with a fresh environment:
+6. **Publish a release** for the tag on GitHub (*Releases → Draft a new
+   release*), marking alphas, betas and release candidates as
+   pre-releases. The CI workflow's `release: published` trigger runs
+   `publish-package`, which builds the sdist and wheel, `twine check`s
+   them, and uploads to PyPI with the `PYPI_API_TOKEN` repository secret;
+   the container job (GitHub only) pushes
+   `ghcr.io/sandialabs/talkpipe-writing-assistant:<version>` plus `latest`
+   (final) or `experimental` (pre-release), for amd64 and arm64. Watch the
+   run finish. **Only the GitHub release publishes to PyPI.**
+7. **Verify** with a fresh environment:
    `pip install talkpipe-writing-assistant==X.Y.Z`,
    `python -c "from importlib.metadata import version; print(version('talkpipe-writing-assistant'))"`,
    then `writing-assistant` starts and http://localhost:8001/login loads.
-   Pull the published container image and check it starts the same way and
-   reports the release version, and `curl http://localhost:8001/health`
-   reports it once started.
+   Pull the published container image and check it starts the same way,
+   and `curl http://localhost:8001/health` reports the release version
+   once started.
+8. **Close** the release issue, when there is one.
 
 Nothing is bumped afterwards; the next commit on `main` reports itself as
 `X.Y.(Z+1).devN` automatically.
@@ -107,6 +204,13 @@ Web (`writing-assistant`, http://localhost:8001):
   run in order; accepting a suggestion replaces the section text.
 - Save, Save As, Open; a snapshot exists after saving and **Revert** to it
   restores the earlier text; Export a document and Import it back; Delete.
+- Word: **File → Import** a `.docx`, edit a paragraph, and **File →
+  Download Word (tracked changes)**; the file opens with the edit as a
+  tracked change.
+- Reference library: point a document at a folder of notes in **Settings →
+  Writing Settings → Reference Library** and index it; with a plain search
+  and again with the agent, a suggestion uses a fact that is only in the
+  notes and lists the note it came from.
 - `/docs` renders the API documentation.
 - Start with `--disable-custom-env-vars` and confirm the per-user
   Connection fields are refused.
@@ -170,19 +274,19 @@ A hotfix differs from the steps above in these points and no others:
    `chore/security-floors-YYYYMMDD`: the last release plus the floors, and
    nothing from development.
 2. **Version.** The next PATCH after the release `stable` points at.
-3. **Checks.** Every step above that comes before tagging still applies, on
-   that branch: the changelog, the tests, and the manual application test,
-   which the agent carries out itself against the wheel under test. Two
+3. **Checks.** Every preparation step still applies, on that branch: the
+   changelog, the tests, and the manual application test, which the agent
+   carries out itself against the wheel under test. Two
    more: every version the lock moves to must have been on PyPI for at
    least three days, and the package must still install together with the
-   released TalkPipe it depends on (nothing in the suite depends on the
+   released TalkPipe and TalkPipe Vault it depends on (nothing in the suite depends on the
    assistant).
 4. **CI.** The branch's final commit must pass on Gitea **and** on GitHub
    before `stable` moves. A merge request into `stable` starts no run; the
    evidence is the push run of the `chore/**` branch.
 5. **Merge, tag, publish.** Only then is `stable` advanced, to the same
    commit on both hosts. The tag goes on that commit on `stable` rather than
-   on `main`, and the GitHub release is published as in step 7.
+   on `main`, and the GitHub release is published as in publication step 6.
 6. **Afterwards**, as part of the same hotfix, the agent merges `stable`
    back into `main` through a merge request on Gitea, so `main` carries
    the tag and the floors. When CI passes on the merged `main` there, it

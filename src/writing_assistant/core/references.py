@@ -333,17 +333,17 @@ def _lookup(
             )
             | formatter
         ).as_function(single_in=True, single_out=True)
-        references = pipeline(dict(work))["references"]
+        searched: References = pipeline(dict(work))["references"]
     except Exception:
         logger.warning("Reference library search failed", exc_info=True)
         return References(
             note="The reference library could not be searched; the suggestion "
             "was made without it. Details are in the server log."
         )
-    references.note = " ".join(
-        part for part in (skipped, fallback, references.note) if part
+    searched.note = " ".join(
+        part for part in (skipped, fallback, searched.note) if part
     )
-    return references
+    return searched
 
 
 @register_segment("findReferences")
