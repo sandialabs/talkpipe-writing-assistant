@@ -2,7 +2,15 @@
 
 from unittest.mock import MagicMock, patch
 
-from writing_assistant.core.callbacks import get_system_prompt, new_paragraph
+import pytest
+from talkpipe import catalog
+from talkpipe.chatterlang import registry
+
+from writing_assistant.core.callbacks import (
+    get_system_prompt,
+    new_paragraph,
+    suggest_paragraph,
+)
 from writing_assistant.core.definitions import Metadata
 
 
@@ -73,75 +81,138 @@ def test_get_system_prompt_default():
     assert "no heading, title, or commentary before or after it" in prompt
 
 
-@patch("writing_assistant.core.callbacks.fillTemplate")
-@patch("writing_assistant.core.callbacks.Print")
-@patch("writing_assistant.core.callbacks.LLMPrompt")
-def test_new_paragraph_string_result(mock_llm, mock_print, mock_fill):
+LLM = "writing_assistant.core.callbacks.LLMPrompt"
+
+
+def _model(mock_llm, reply="text"):
+    """Make the patched LLMPrompt answer *reply*; returns the mock that
+    receives each prompt."""
+    ask = MagicMock(return_value=reply)
+    mock_llm.return_value.as_function.return_value = ask
+    return ask
+
+
+@patch(LLM)
+def test_new_paragraph_string_result(mock_llm):
     """Test new_paragraph when LLM returns a string result."""
-    # Setup mocks for the pipeline chain
-    mock_function = MagicMock(return_value="  Generated text with whitespace  ")
-    mock_pipeline = MagicMock()
-    mock_pipeline.as_function.return_value = mock_function
-
-    # Mock the pipeline chaining: fillTemplate | Print | LLMPrompt
-    mock_fill.return_value.__or__.return_value.__or__.return_value = mock_pipeline
-
-    metadata = Metadata()
-    result = new_paragraph("Test text", metadata)
-
-    assert result == "Generated text with whitespace"
+    _model(mock_llm, "  Generated text with whitespace  ")
+    assert new_paragraph("Test text", Metadata()) == "Generated text with whitespace"
 
 
-@patch("writing_assistant.core.callbacks.fillTemplate")
-@patch("writing_assistant.core.callbacks.Print")
-@patch("writing_assistant.core.callbacks.LLMPrompt")
-def test_new_paragraph_non_string_result(mock_llm, mock_print, mock_fill):
+@patch(LLM)
+def test_new_paragraph_non_string_result(mock_llm):
     """Test new_paragraph when LLM returns a non-string result."""
-    # Setup mocks to return a non-string result
     non_string_result = {"generated": "text"}
-    mock_function = MagicMock(return_value=non_string_result)
-    mock_pipeline = MagicMock()
-    mock_pipeline.as_function.return_value = mock_function
-
-    # Mock the pipeline chaining: fillTemplate | Print | LLMPrompt
-    mock_fill.return_value.__or__.return_value.__or__.return_value = mock_pipeline
-
-    metadata = Metadata()
-    result = new_paragraph("Test text", metadata)
-
-    assert result == non_string_result
+    _model(mock_llm, non_string_result)
+    assert new_paragraph("Test text", Metadata()) == non_string_result
 
 
-def _prompt_sent(mock_fill, **kwargs):
-    """The filled-in prompt new_paragraph hands to the model."""
-    from writing_assistant.core.callbacks import PROMPT_TEMPLATE
-
-    mock_function = MagicMock(return_value="text")
-    mock_pipeline = MagicMock()
-    mock_pipeline.as_function.return_value = mock_function
-    mock_fill.return_value.__or__.return_value.__or__.return_value = mock_pipeline
-    new_paragraph("Test text", Metadata(), **kwargs)
-    return PROMPT_TEMPLATE.format(**mock_function.call_args.args[0])
-
-
-@patch("writing_assistant.core.callbacks.fillTemplate")
-@patch("writing_assistant.core.callbacks.Print")
-@patch("writing_assistant.core.callbacks.LLMPrompt")
-def test_new_paragraph_puts_reference_material_before_the_task(
-    mock_llm, mock_print, mock_fill
-):
-    prompt = _prompt_sent(mock_fill, reference_material="REFERENCE MATERIAL\n[1] a.md")
+@patch(LLM)
+def test_new_paragraph_puts_reference_material_before_the_task(mock_llm):
+    ask = _model(mock_llm)
+    new_paragraph(
+        "Test text", Metadata(), reference_material="REFERENCE MATERIAL\n[1] a.md"
+    )
+    prompt = ask.call_args.args[0]
     assert "REFERENCE MATERIAL\n[1] a.md" in prompt
     assert prompt.index("[1] a.md") < prompt.index("TASK:")
     assert prompt.index("Next paragraph:") < prompt.index("[1] a.md")
 
 
-@patch("writing_assistant.core.callbacks.fillTemplate")
-@patch("writing_assistant.core.callbacks.Print")
-@patch("writing_assistant.core.callbacks.LLMPrompt")
-def test_new_paragraph_without_reference_material_mentions_none(
-    mock_llm, mock_print, mock_fill
-):
-    prompt = _prompt_sent(mock_fill)
+@patch(LLM)
+def test_new_paragraph_without_reference_material_mentions_none(mock_llm):
+    ask = _model(mock_llm)
+    new_paragraph("Test text", Metadata())
+    prompt = ask.call_args.args[0]
     assert "REFERENCE" not in prompt
     assert "=================================\n\nTASK:" in prompt
+
+
+@patch(LLM)
+def test_new_paragraph_sends_the_editors_settings_and_context(mock_llm):
+    ask = _model(mock_llm)
+    metadata = Metadata()
+    metadata.tone = "friendly"
+    metadata.source, metadata.model = "ollama", "some-model"
+    new_paragraph(
+        "Test text",
+        metadata,
+        title="A title",
+        prev_paragraph="Before.",
+        next_paragraph="After.",
+        generation_mode="proofread",
+    )
+    prompt = ask.call_args.args[0]
+    for part in (
+        "Title: A title",
+        "Tone: friendly",
+        "Word Limit: 250 words",
+        "Previous paragraph:\n\nBefore.",
+        "Current paragraph to assist with:\n\nTest text",
+        "Next paragraph:\n\nAfter.",
+        "TASK: proofread the current paragraph",
+    ):
+        assert part in prompt
+    made = mock_llm.call_args.kwargs
+    assert made["system_prompt"] == get_system_prompt("proofread")
+    assert (made["source"], made["model"]) == ("ollama", "some-model")
+    assert made["multi_turn"] is False
+
+
+@patch(LLM)
+def test_suggest_paragraph_reads_an_item_and_follows_find_references(mock_llm):
+    from writing_assistant.core.references import References
+
+    ask = _model(mock_llm, " Better. ")
+    item = {
+        "text": "Draft.",
+        "title": "Heaters",
+        "references": References(text="REFERENCE MATERIAL\n[1] a.md"),
+    }
+    out = list(
+        suggest_paragraph(mode="improve", tone="warm", field="text", set_as="new")(
+            [item]
+        )
+    )
+    assert out == [item]
+    assert item["new"] == "Better."
+    prompt = ask.call_args.args[0]
+    assert "Title: Heaters" in prompt
+    assert "Tone: warm" in prompt
+    assert "[1] a.md" in prompt
+    assert "Previous paragraph:\n\n\n" in prompt
+
+    # a plain string is the paragraph, with nothing around it
+    assert list(suggest_paragraph()(["Only a paragraph."])) == ["Better."]
+    assert "assist with:\n\nOnly a paragraph." in ask.call_args.args[0]
+    assert mock_llm.call_args.kwargs["system_prompt"] == get_system_prompt("rewrite")
+
+
+def test_suggest_paragraph_refuses_a_mode_it_has_no_prompt_for():
+    with pytest.raises(ValueError, match="mode must be one of"):
+        list(suggest_paragraph(mode="summarize")(["x"]))
+
+
+def test_suggest_paragraph_declares_what_it_is_for_and_what_it_takes():
+    assert registry.segment_registry.all["suggestParagraph"] is suggest_paragraph
+    signature = catalog.signature_of("suggestParagraph")
+    assert signature.declared
+    assert signature.category == "model"
+    assert signature.title
+    params = {p["name"]: p for p in catalog.parameters_of("suggestParagraph")}
+    assert params["model"]["configured_by"] == "default_model_name"
+    assert params["source"]["configured_by"] == "default_model_source"
+
+    def offered(script):
+        return {c.name: c for c in catalog.can_follow(script)}
+
+    after_references = offered(
+        'INPUT FROM echo[data="x"] | toDict[field_list="_:text"] '
+        '| findReferences[folder="/tmp/none", lookup="search"]'
+    )["suggestParagraph"]
+    # offered with the field filled in; "possible" because the item has no
+    # title or neighbours, which the step does without
+    assert after_references.fit == "possible"
+    assert after_references.params.get("field") == "text"
+    assert "carries on without it" in after_references.note
+    assert offered('INPUT FROM echo[data="x"]')["suggestParagraph"].fit == "yes"

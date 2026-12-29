@@ -256,7 +256,8 @@ F6/F7/Ctrl+U itself.
 
 **src/writing_assistant/core/callbacks.py**: AI text generation functionality:
 - Uses TalkPipe framework for LLM integration
-- `new_paragraph()` function generates text based on context and metadata
+- `suggest_paragraph` (`suggestParagraph` segment, category "model") asks for one suggestion per item: `mode`, the writing settings as plain parameters with `Metadata`'s defaults, `source`/`model` (`ConfiguredBy` the default model), and the field / set_as protocol; with `field` set it also reads `title`, `previous`, `next` and `references` from the item when they are there
+- `new_paragraph()` is the editor's call of that segment, one at a time under a lock; tests replace it by name, so keep its signature
 - Source and model are user-configurable (openai, anthropic, or ollama)
 - Thread-safe generation with locking mechanism
 

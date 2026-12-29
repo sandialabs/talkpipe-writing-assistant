@@ -1,10 +1,35 @@
-import threading
+"""Suggestions for one paragraph: the prompts, and the segment that asks.
 
+``suggestParagraph`` is the registered segment; the server reaches it
+through :func:`new_paragraph`, so a workflow and the editor ask the model
+the same way.
+"""
+
+import logging
+import threading
+from collections.abc import Iterable, Iterator
+from typing import Annotated, Any, Literal
+
+from talkpipe.chatterlang import register_segment
 from talkpipe.llm.chat import LLMPrompt
-from talkpipe.pipe.basic import fillTemplate
-from talkpipe.pipe.io import Print
+from talkpipe.llm.config import check_prompt_model
+from talkpipe.pipe import segment
+from talkpipe.pipe.category import declare_category
+from talkpipe.pipe.check import declare_check
+from talkpipe.pipe.signature import (
+    IO,
+    STR,
+    ConfiguredBy,
+    Params,
+    also_reads,
+    declare_io,
+    field_io,
+)
+from talkpipe.util.data_manipulation import assign_property, extract_property
 
 from .definitions import Metadata
+
+logger = logging.getLogger(__name__)
 
 _paragraph_lock = threading.Lock()
 
@@ -120,12 +145,12 @@ CRITICAL: Respond ONLY with the requested output. Do not include explanations, c
 PROMPT_TEMPLATE = """
 DOCUMENT CONTEXT:
 Title: {title}
-Target Audience: {metadata.target_audience}
-Writing Style: {metadata.writing_style}
-Tone: {metadata.tone}
-Background Context: {metadata.background_context}
-Special Instructions: {metadata.generation_directive}
-Word Limit: {metadata.word_limit} words (approximate)
+Target Audience: {audience}
+Writing Style: {style}
+Tone: {tone}
+Background Context: {background}
+Special Instructions: {directive}
+Word Limit: {word_limit} words (approximate)
 
 SURROUNDING CONTEXT:
 
@@ -133,7 +158,7 @@ SURROUNDING CONTEXT:
 
 Previous paragraph:
 
-{prev_paragraph}
+{previous}
 
 ================================
 
@@ -145,12 +170,169 @@ Current paragraph to assist with:
 
 Next paragraph:
 
-{next_paragraph}
+{next}
 
 =================================
 {reference_material}
-TASK: {generation_mode} the current paragraph using the context and requirements above.
+TASK: {mode} the current paragraph using the context and requirements above.
 """
+
+# The editor's defaults (definitions.Metadata), so a step with nothing set
+# writes the way a new document does.
+_DEFAULTS = Metadata()
+
+
+def _read(item: Any, path: str | None) -> Any:
+    """The value at *path* in *item*, or None when it is not there."""
+    if not path or isinstance(item, str):
+        return None
+    try:
+        return extract_property(item, path)
+    except Exception:
+        return None
+
+
+def _reference_block(value: Any) -> str:
+    """Reference material as prompt text, from what ``findReferences`` set
+    (a References, read by its ``text``), a mapping with ``text``, or a
+    string."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    text = _read(value, "text")
+    return text if isinstance(text, str) else ""
+
+
+def _suggest_io(p: Params) -> IO:
+    """A paragraph in, a suggestion out, by the field / set_as protocol.
+
+    With ``field`` set the item is a record, and the title, the paragraphs
+    around it and the references are read from it when they are there. With
+    it unset the item is the paragraph and there is nothing else to read.
+    """
+    paragraph = field_io(p, STR, STR)
+    if not p["field"] or p["field"] == "_":
+        return paragraph
+    return also_reads(
+        paragraph,
+        "title_field",
+        "previous_field",
+        "next_field",
+        "references_field",
+        lenient=True,
+    )(p)
+
+
+@register_segment("suggestParagraph")
+@declare_category(
+    "model",
+    title="Suggest a rewrite of a paragraph",
+    words="rewrite improve proofread ideas edit writing draft style tone "
+    "audience paragraph suggestion",
+)
+@declare_io(_suggest_io)
+@declare_check(check_prompt_model, depends_on=("model", "source"))
+@segment()
+def suggest_paragraph(
+    items: Annotated[Iterable[Any], "Paragraphs, or items that hold one"],
+    mode: Annotated[
+        Literal["ideas", "rewrite", "improve", "proofread"],
+        "What to ask for: a rewrite, a light improvement, a proofread, or "
+        "a list of ideas for improving the paragraph (not a replacement "
+        "for it)",
+    ] = "rewrite",
+    style: Annotated[str, "The writing style to aim for"] = _DEFAULTS.writing_style,
+    audience: Annotated[str, "Who the text is for"] = _DEFAULTS.target_audience,
+    tone: Annotated[str, "The tone to take"] = _DEFAULTS.tone,
+    background: Annotated[
+        str, "What the model should know about the document"
+    ] = _DEFAULTS.background_context,
+    directive: Annotated[
+        str, "Instructions that apply to every suggestion"
+    ] = _DEFAULTS.generation_directive,
+    word_limit: Annotated[
+        int | None, "The approximate length to keep to, in words"
+    ] = _DEFAULTS.word_limit,
+    source: Annotated[
+        str | None,
+        "Where the chat model runs (ollama, openai, anthropic, ...)",
+        ConfiguredBy("default_model_source"),
+    ] = None,
+    model: Annotated[
+        str | None, "The chat model", ConfiguredBy("default_model_name")
+    ] = None,
+    field: Annotated[
+        str | None, "The field holding the paragraph; unset, the item is the paragraph"
+    ] = None,
+    title_field: Annotated[str, "The field holding the document's title"] = "title",
+    previous_field: Annotated[
+        str, "The field holding the paragraph before this one"
+    ] = "previous",
+    next_field: Annotated[
+        str, "The field holding the paragraph after this one"
+    ] = "next",
+    references_field: Annotated[
+        str, "The field holding reference material, as findReferences sets it"
+    ] = "references",
+    set_as: Annotated[
+        str | None, "Keep the item and store the suggestion under this name"
+    ] = None,
+) -> Iterator[Any]:
+    """Ask a model for a suggestion on each paragraph, the way the writing
+    assistant's editor does.
+
+    The paragraph is the item, or the field named by ``field``. The title,
+    the paragraphs around it and reference material are read from the item
+    when it has them and left empty when it does not, so the step follows
+    ``findReferences`` as it stands. Emits the suggestion, or with
+    ``set_as`` the item with the suggestion stored on it. ``ideas`` emits a
+    list of ideas as text, not a paragraph to put in the document.
+    """
+    if mode not in GENERATION_MODES:
+        raise ValueError(
+            f"mode must be one of {', '.join(GENERATION_MODES)}, not {mode!r}"
+        )
+    ask = LLMPrompt(
+        system_prompt=get_system_prompt(mode),
+        multi_turn=False,
+        source=source,
+        model=model,
+    ).as_function(single_in=True, single_out=True)
+    for item in items:
+        text = (
+            item
+            if not field or field == "_"
+            else extract_property(item, field, fail_on_missing=True)
+        )
+        references = _reference_block(_read(item, references_field))
+        prompt = PROMPT_TEMPLATE.format(
+            title=_read(item, title_field) or "",
+            audience=audience,
+            style=style,
+            tone=tone,
+            background=background,
+            directive=directive,
+            word_limit=word_limit,
+            previous=_read(item, previous_field) or "",
+            text=text,
+            next=_read(item, next_field) or "",
+            reference_material=(
+                f"\n{references}\n\n=================================\n"
+                if references
+                else ""
+            ),
+            mode=mode,
+        )
+        logger.debug("suggestParagraph prompt (%s):\n%s", mode, prompt)
+        reply = ask(prompt)
+        # A non-string reply is passed on untouched (pinned by tests).
+        suggestion = reply.strip() if isinstance(reply, str) else reply
+        if set_as:
+            assign_property(item, set_as, suggestion)
+            yield item
+        else:
+            yield suggestion
 
 
 def new_paragraph(
@@ -162,55 +344,35 @@ def new_paragraph(
     generation_mode: str = "rewrite",
     reference_material: str = "",
 ) -> str:
-    """Generate text for one paragraph.
+    """Generate text for one paragraph: the editor's call of
+    ``suggestParagraph``, one at a time.
 
     *reference_material* is a block of passages from the document's
     reference library (``References.text`` from core/references.py), put in
-    the prompt ahead of the task; empty when there is none.
+    the prompt ahead of the task; empty when there is none. A mode with no
+    prompt of its own is asked for with the rewrite prompt.
     """
-
+    mode = generation_mode if generation_mode in GENERATION_MODES else "rewrite"
     with _paragraph_lock:
-        # Get the appropriate system prompt based on generation mode
-        system_prompt = get_system_prompt(generation_mode)
-        print(f"=== Generation mode: {generation_mode} ===")
-        print(f"=== System prompt: {system_prompt} ===")
-
-        f = (
-            fillTemplate(template=PROMPT_TEMPLATE)
-            | Print()
-            | LLMPrompt(
-                system_prompt=system_prompt,
-                multi_turn=False,
-                source=metadata.source,
-                model=metadata.model,
-            )
-        )
-        f = f.as_function(single_in=True, single_out=True)
-
-        result = f(
+        suggest = suggest_paragraph(
+            mode=mode,  # type: ignore[arg-type]
+            style=metadata.writing_style,
+            audience=metadata.target_audience,
+            tone=metadata.tone,
+            background=metadata.background_context,
+            directive=metadata.generation_directive,
+            word_limit=metadata.word_limit,
+            source=metadata.source,
+            model=metadata.model,
+            field="text",
+        ).as_function(single_in=True, single_out=True)
+        result: str = suggest(
             {
                 "text": text,
-                "metadata": metadata,
                 "title": title,
-                "prev_paragraph": prev_paragraph,
-                "next_paragraph": next_paragraph,
-                "generation_mode": generation_mode,
-                "reference_material": (
-                    f"\n{reference_material}\n\n=================================\n"
-                    if reference_material
-                    else ""
-                ),
+                "previous": prev_paragraph,
+                "next": next_paragraph,
+                "references": reference_material,
             }
         )
-
-        # Clean up the result to prevent extra newlines
-        if isinstance(result, str):
-            cleaned_result = result.strip()
-            print(
-                f"=== Generated text cleaned: {len(result)} -> {len(cleaned_result)} chars ==="
-            )
-            return cleaned_result
-
-        # Non-string results are passed through untouched (pinned by tests),
-        # so this deliberately escapes the declared str contract.
-        return result  # type: ignore[no-any-return]
+        return result

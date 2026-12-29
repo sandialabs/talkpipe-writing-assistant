@@ -20,7 +20,7 @@ person does the publication.
 - [ ] CHANGELOG: `## Unreleased` → `## X.Y.Z (YYYY-MM-DD)`, fresh empty section above, on `chore/release-X.Y.Z`
 - [ ] `pytest`, `TALKPIPE_CHECK_SIGNATURES=1 pytest`, `ruff check .`, `ruff format --check .`, `mypy`, `uv lock --check`
 - [ ] `bandit` and `safety`, as the `security-scan` job runs them
-- [ ] Build the wheel (`SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z python -m build`, `twine check`) and install it into a **new** virtual environment; version is `X.Y.Z`; `findReferences` and `formatReferences` register
+- [ ] Build the wheel (`SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z python -m build`, `twine check`) and install it into a **new** virtual environment; version is `X.Y.Z`; `findReferences`, `formatReferences` and `suggestParagraph` register
 - [ ] Application test, web UI (`writing-assistant`, scratch database, a real model, e.g. Ollama)
     - [ ] register, log out, log in; second account cannot see the first one's documents
     - [ ] AI Settings: Test Connection passes, wrong model reported, choice survives reload
@@ -31,7 +31,7 @@ person does the publication.
     - [ ] `/docs` renders; `--disable-custom-env-vars` refuses per-user Connection fields
 - [ ] Application test, `writing-assistant-tui`: login, open/edit, `F5`–`F8` + `Ctrl+U`, `F3` settings round-trip with web UI, usable at 60×16 and in tmux
 - [ ] Application test, `writing-assistant-create-superuser` and `writing-assistant-admin` (list/info/reset-password/toggle-active)
-- [ ] Composer, when the segments changed: both listed under "Search documents", `formatReferences` offered after `vaultSearch`, a `findReferences` script runs, Check reports the folder's state
+- [ ] Composer, when the segments changed: the reference segments listed under "Search documents" and `suggestParagraph` under "Ask a language model", a `suggestParagraph` script runs, `formatReferences` offered after `vaultSearch`, a `findReferences` script runs, Check reports the folder's state
 - [ ] Documentation examples added or changed in this release run as written
 - [ ] Container built with `APP_VERSION`, serves login page, reports the version, data survives restart
 - [ ] Upgrade check: database from the previous release migrates on startup; user, document, snapshot intact

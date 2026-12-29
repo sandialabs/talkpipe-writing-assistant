@@ -779,7 +779,24 @@ src/writing_assistant/
 - **Metadata**: Configuration for writing style, audience, tone, and AI settings
 - **Section**: Individual document sections with async text generation and queuing
 - **Document**: Complete document with sections, metadata, and snapshot management
-- **Callbacks**: AI text generation using TalkPipe with context-aware prompting
+- **Callbacks**: AI text generation using TalkPipe with context-aware
+  prompting. The editor's suggestions are a TalkPipe segment,
+  `suggestParagraph[mode="rewrite"|"improve"|"proofread"|"ideas"]`, listed
+  under "Ask a language model" in the ChatterLang Composer. It takes the
+  editor's writing settings as parameters (`style`, `audience`, `tone`,
+  `background`, `directive`, `word_limit`) and reads the paragraph from the
+  item, or from the field named by `field`, along with a `title`, the
+  `previous` and `next` paragraphs and `references` when the item has them.
+  Each item is one paragraph. This proofreads one and prints the result:
+
+  ```
+  INPUT FROM echo[data="The heater in the garidge stoped working last winter."]
+  | suggestParagraph[mode="proofread"]
+  | print
+  ```
+
+  After `findReferences` it uses the passages found:
+  `| findReferences[folder="~/notes", lookup="search"] | suggestParagraph[field="text", mode="improve"]`.
 - **References**: the reference library, built on TalkPipe Vault's
   `indexFolder`, `vaultSearch` and `vaultAgentSearch`. It registers two
   TalkPipe segments of its own, usable from the pipe API and ChatterLang:

@@ -35,6 +35,16 @@ release are grouped by kind rather than listed in the order they landed.
   as before.
 - TalkPipe segments `findReferences` and `formatReferences`, registered
   through entry points, for using the reference lookup in other pipelines.
+- TalkPipe segment `suggestParagraph`: the editor's Ideas, Rewrite, Improve
+  and Proofread as a step for other pipelines and the ChatterLang Composer
+  (under "Ask a language model"). `mode` picks which; `style`, `audience`,
+  `tone`, `background`, `directive` and `word_limit` are the editor's
+  writing settings with the same defaults; `source` and `model` fall back
+  to the configured default model. The paragraph is the item or the field
+  named by `field`, and a `title`, the `previous` and `next` paragraphs and
+  `references` are read from the item when it has them, so the step follows
+  `findReferences` as it stands. `set_as` keeps the item and stores the
+  suggestion on it. The editor asks through the same segment.
 - A Word document can be worked through paragraph by paragraph and handed
   back with tracked changes. **File → Import** (web UI and terminal
   interface) accepts a `.docx` file, adds it to the library and opens it
@@ -67,6 +77,8 @@ release are grouped by kind rather than listed in the order they landed.
 
 ### Changed
 
+- The prompt for each suggestion is no longer printed to the server's
+  console. It is logged at debug level by `writing_assistant.core.callbacks`.
 - `/generate-text` now runs in a worker thread, so a slow model (or an
   agent's several calls) no longer stalls every other request while it
   generates.

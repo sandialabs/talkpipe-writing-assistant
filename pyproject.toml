@@ -109,6 +109,7 @@ writing-assistant-tui = "writing_assistant.tui.app:main"
 [project.entry-points."talkpipe.segments"]
 findReferences = "writing_assistant.core.references:find_references"
 formatReferences = "writing_assistant.core.references:format_references"
+suggestParagraph = "writing_assistant.core.callbacks:suggest_paragraph"
 
 [project.urls]
 Homepage = "https://github.com/sandialabs/talkpipe-writing-assistant"

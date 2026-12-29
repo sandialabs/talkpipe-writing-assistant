@@ -96,7 +96,8 @@ request of its own, and the preparation starts again afterwards.
 8. **Fresh install.** Install the built wheel in a new environment,
    resolved from PyPI the way a user's install is (not from the lock).
    Check that the installed version is `X.Y.Z` and that importing
-   `talkpipe` alone registers `findReferences` and `formatReferences`.
+   `talkpipe` alone registers `findReferences`, `formatReferences` and
+   `suggestParagraph`.
    Steps 9 to 11 run in this environment, against the wheel and not the
    checkout.
 9. **Test the application** ([below](#manual-application-test)), with a
@@ -104,10 +105,12 @@ request of its own, and the preparation starts again afterwards.
    HTTP request or a scripted terminal can show, and says in its report
    what it could only check that way (a page's look, a click) so the person
    knows what is left to try by hand.
-10. **The Composer.** For a release that changes the two segments or what
-    they declare, with `talkpipe[composer]` added to the environment: both
-    are in the Composer's component list under "Search documents" with a
-    title; `formatReferences` is offered after `vaultSearch`; a script
+10. **The Composer.** For a release that changes the segments or what
+    they declare, with `talkpipe[composer]` added to the environment: the
+    two reference segments are in the Composer's component list under
+    "Search documents" and `suggestParagraph` under "Ask a language
+    model", each with a title; a script that uses `suggestParagraph` runs
+    against a real model; `formatReferences` is offered after `vaultSearch`; a script
     that uses `findReferences` on an indexed folder runs
     (`chatterlang_script`) and prints the passages; and **Check** on a
     `findReferences` step reports a missing folder, an unindexed one and an
