@@ -6,6 +6,8 @@ release are grouped by kind rather than listed in the order they landed.
 
 ## Unreleased
 
+## 1.2.0 (2026-12-30)
+
 ### Added
 
 - **Reference library.** A document can be pointed at a folder of your own
