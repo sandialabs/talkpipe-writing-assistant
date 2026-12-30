@@ -98,7 +98,7 @@ request of its own, and the preparation starts again afterwards.
    Check that the installed version is `X.Y.Z` and that importing
    `talkpipe` alone registers `findReferences`, `formatReferences` and
    `suggestParagraph`.
-   Steps 9 to 11 run in this environment, against the wheel and not the
+   Steps 9 to 12 run in this environment, against the wheel and not the
    checkout.
 9. **Test the application** ([below](#manual-application-test)), with a
    real chat model. An agent carries out everything there that a command, an
@@ -115,12 +115,38 @@ request of its own, and the preparation starts again afterwards.
     (`chatterlang_script`) and prints the passages; and **Check** on a
     `findReferences` step reports a missing folder, an unindexed one and an
     indexed one correctly.
-11. **Documentation examples.** Run every example that this release added
+11. **The reference lookup.** Measure how well `findReferences` finds what
+    a library says about a paragraph, with a large tool-calling model
+    (the figures in the README are from `gpt-oss:120b-cloud`):
+
+    ```bash
+    python tests/live/check_references.py --release --model gpt-oss:120b-cloud
+    ```
+
+    It looks 16 paragraphs up in the made-up library in
+    `tests/live/library`, has `suggestParagraph` rewrite each, and exits 1
+    when a bar is missed:
+
+    | Run | Bar |
+    |---|---|
+    | No library, 2 rounds | No correction or added detail is right (0 of 8); otherwise the cases are answerable without the library and prove nothing |
+    | Plain search, 1 round | The right note, with the fact in its passage, for all 14 paragraphs the library covers |
+    | Agent, 5 rounds | The right note with the fact in at least 95% (67 of 70) |
+    | | Rewrites correct in at least 95% (38 of 40) |
+    | | No fact from the library in the rewrite of a paragraph it does not cover (10 of 10) |
+    | | At most 0.5 unrelated passages per lookup |
+    | | The agent never fell back to the plain search |
+
+    How often the agent returns nothing for a paragraph the library does
+    not cover is reported without a bar. A missed bar stops the release
+    like any failed step. Update the figures under "How well the lookup
+    works" in the README from this run, in the changelog merge request.
+12. **Documentation examples.** Run every example that this release added
     or changed in the README, as written.
-12. **Container.** Build the image and run it as the manual section says.
+13. **Container.** Build the image and run it as the manual section says.
     It must not contain Qt (`pip list` in the image shows no PySide6) once
     the vault floor is a release that asks for `talkpipe[libraries]`.
-13. **Report.** Push the merge request and report, on the release issue
+14. **Report.** Push the merge request and report, on the release issue
     when there is one: the result of each step with its evidence (commands,
     counts), the model used, anything that could not be run and why, the
     merge request link, and the publication commands below with the version

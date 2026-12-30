@@ -82,8 +82,13 @@ SNIPPET_CHARS = 300
 DEFAULT_MAX_ITERATIONS = 4
 
 # The vault's agent and judge work against a question; a paragraph is not
-# one, so the lookup asks this about it.
-QUESTION_TEMPLATE = """What in these notes supports, corrects, or adds concrete detail to the following paragraph of the document "{title}"?
+# one, so the lookup asks this about it. The question is also what the
+# library is searched with, so it stays short: every word that is not the
+# paragraph pulls the search away from it. The document's title is left
+# out for both reasons. Named in the question, a judge sometimes took it for
+# the subject and kept notes about the document's topic for a paragraph the
+# library says nothing about.
+QUESTION_TEMPLATE = """What in these notes supports, corrects, or adds concrete detail to this paragraph?
 
 {text}"""
 
@@ -161,7 +166,7 @@ def _format_references_io(p: Params) -> IO:
 
 def _find_references_io(p: Params) -> IO:
     """A paragraph item in; the same item out with the References on it."""
-    reads = (Requires(STR, path="text"), Requires(STR, path="title", lenient=True))
+    reads = (Requires(STR, path="text"),)
     name = p["set_as"]
     if not isinstance(name, str) or not name:
         return IO((*reads, Assigns("references", "set_as")), INPUT)
@@ -285,7 +290,7 @@ def _lookup(
             return References(note=skipped)
     question = fillTemplate(template=QUESTION_TEMPLATE, set_as="reference_question")
     formatter = format_references(field="reference_hits", set_as="references")
-    work = {**item, "title": item.get("title", ""), "text": item.get("text", "")}
+    work = {**item, "text": item.get("text", "")}
     fallback = ""
     if lookup == "agent":
         try:
@@ -358,8 +363,7 @@ def _lookup(
 def find_references(
     items: Annotated[
         Iterable[dict[str, Any]],
-        "Paragraph items: dicts with the paragraph in 'text' and, optionally, "
-        "the document's 'title'",
+        "Paragraph items: dicts with the paragraph in 'text'",
     ],
     folder: Annotated[
         PathStr | list[PathStr],
@@ -387,8 +391,7 @@ def find_references(
 ) -> Iterator[dict[str, Any]]:
     """Find what a reference library says about each paragraph.
 
-    Expects dict items holding a paragraph in ``text`` (and the document's
-    ``title``). The library is a folder indexed by ``indexFolder``, or a
+    Expects dict items holding a paragraph in ``text``. The library is a folder indexed by ``indexFolder``, or a
     list of such folders, searched together. With
     lookup "agent" the vault's agent searches it iteratively
     (``vaultAgentSearch``); with "search", or when the agent cannot run, one

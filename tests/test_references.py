@@ -261,9 +261,11 @@ def test_agent_lookup_uses_what_the_agent_kept(indexed_library, monkeypatch):
     assert seen["vault_path"] == indexed_library
     assert (seen["chat_source"], seen["chat_model"]) == ("ollama", "m")
     assert seen["system_prompt"] == refs.REFERENCE_SYSTEM_PROMPT
-    # The agent is asked about the paragraph, not handed it bare.
+    # The agent is asked about the paragraph, not handed it bare, and not
+    # about the document's title.
     assert PARAGRAPH["text"] in seen["question"]
-    assert "Bridges" in seen["question"]
+    assert seen["question"] != PARAGRAPH["text"]
+    assert "Bridges" not in seen["question"]
 
 
 def test_agent_that_keeps_nothing_says_nothing_was_found(indexed_library, monkeypatch):
@@ -301,3 +303,15 @@ def test_search_failure_is_a_note_not_an_error(indexed_library, monkeypatch):
     found = _find(indexed_library, "search")
     assert found.text == ""
     assert "could not be searched" in found.note
+
+
+def test_the_lookup_asks_about_the_paragraph_and_not_the_title():
+    """A judge that read the title as the subject kept notes about the
+    document's topic for a paragraph the library says nothing about, and the
+    question is what the library is searched with, so it is the paragraph
+    and little else."""
+    text = "Our daughter starts university."
+    question = refs.QUESTION_TEMPLATE.format(title="The smallholding", text=text)
+    assert "smallholding" not in question
+    assert question.endswith(text)
+    assert len(question) - len(text) < 100

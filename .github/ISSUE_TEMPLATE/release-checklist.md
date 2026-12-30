@@ -32,6 +32,7 @@ person does the publication.
 - [ ] Application test, `writing-assistant-tui`: login, open/edit, `F5`–`F8` + `Ctrl+U`, `F3` settings round-trip with web UI, usable at 60×16 and in tmux
 - [ ] Application test, `writing-assistant-create-superuser` and `writing-assistant-admin` (list/info/reset-password/toggle-active)
 - [ ] Composer, when the segments changed: the reference segments listed under "Search documents" and `suggestParagraph` under "Ask a language model", a `suggestParagraph` script runs, `formatReferences` offered after `vaultSearch`, a `findReferences` script runs, Check reports the folder's state
+- [ ] Reference lookup: `python tests/live/check_references.py --release --model gpt-oss:120b-cloud` exits 0; the README's figures updated from the run
 - [ ] Documentation examples added or changed in this release run as written
 - [ ] Container built with `APP_VERSION`, serves login page, reports the version, data survives restart
 - [ ] Upgrade check: database from the previous release migrates on startup; user, document, snapshot intact

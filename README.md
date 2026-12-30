@@ -389,6 +389,47 @@ Things to know:
   your AI source and model (OpenAI, Anthropic or Ollama) and needs a model
   that can call tools; with one that cannot, you get the search and a note.
 
+### How well the lookup works
+
+The lookup is measured before each release with
+`python tests/live/check_references.py`, against a made-up library of 32
+notes (`tests/live/library`) and 16 paragraphs: 14 the library has
+something to say about, and two it does not. Each lookup is scored on
+whether the right note came back with the fact in the passage, on how many
+passages from other notes came with it, and, with the passages handed to a
+rewrite, on whether the suggestion used the right fact.
+
+Figures for 1.2.0, five rounds of the 16 paragraphs unless noted:
+
+| | Right note, with the fact | Nothing returned for an uncovered paragraph | Rewrites correct | Unrelated passages per lookup | Seconds per lookup |
+|---|---|---|---|---|---|
+| Search the library (one round) | 14 of 14 | 0 of 2 | 8 of 8 | 3.2 | under 0.1 |
+| Agent, `gpt-oss:120b-cloud` | 70 of 70 | 10 of 10 | 40 of 40 | 0.0 | 4.2 |
+| Agent, `gpt-oss` (20B, local) | 70 of 70 | 9 of 10 | 39 of 40 | 0.1 | 34.6 |
+
+What that means in use:
+
+- **Both find the right note.** The difference is what comes with it. The
+  search always returns its five closest passages, about three of them
+  unrelated, and returns five for a paragraph the library says nothing
+  about. The agent keeps only what bears on the paragraph.
+- **The rewrite copes with the search's extra passages**: every rewrite
+  from the search was correct and none used a fact from an unrelated note.
+  The cost of the search is a longer source list, not a wrong suggestion.
+- **The agent is not perfect at returning nothing.** In ten further rounds
+  of the two uncovered paragraphs it kept an unrelated note in 2 of 20
+  lookups with `gpt-oss:120b-cloud` and none of 20 with `gpt-oss`. No
+  rewrite used one.
+- **A smaller model is slower and slips more often.** The one wrong rewrite
+  above put a detail from a similar note (the other greenhouse's heater)
+  into the paragraph.
+- Without the library the same model got none of the corrections or added
+  details right (0 of 8 in two rounds), so these figures measure the lookup
+  and not what the model already knew.
+
+The paragraphs are few, so a difference of a point or two between rows is
+noise. The bars a release must meet are in [RELEASING.md](RELEASING.md).
+
 ## LLM providers
 
 The writing assistant is not tied to Ollama, or to any one provider. It
@@ -802,7 +843,7 @@ src/writing_assistant/
   TalkPipe segments of its own, usable from the pipe API and ChatterLang:
   `findReferences[folder=..., lookup="agent"|"search"]` sets what a library
   (a folder, or in the pipe API a list of folders) says about a paragraph
-  item (`text`, `title`) on it, and
+  item (`text`) on it, and
   `formatReferences` turns search hits into a prompt block and a source list.
   Both are listed under "Search documents" in the ChatterLang Composer.
 

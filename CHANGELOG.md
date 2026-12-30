@@ -35,6 +35,10 @@ release are grouped by kind rather than listed in the order they landed.
   as before.
 - TalkPipe segments `findReferences` and `formatReferences`, registered
   through entry points, for using the reference lookup in other pipelines.
+  The lookup asks the library about the paragraph alone. The document's
+  title is not part of the question: a judge sometimes took it for the
+  subject and kept notes about the document's topic for a paragraph the
+  library says nothing about.
 - TalkPipe segment `suggestParagraph`: the editor's Ideas, Rewrite, Improve
   and Proofread as a step for other pipelines and the ChatterLang Composer
   (under "Ask a language model"). `mode` picks which; `style`, `audience`,
@@ -111,6 +115,15 @@ release are grouped by kind rather than listed in the order they landed.
   kind, the TalkPipe Vault floor, the signature-checked test run, the
   security scans, the Composer check, and the push of `main` and the tag
   to both hosts.
+- **The reference lookup is measured before a release.**
+  `tests/live/check_references.py` runs `findReferences` and
+  `suggestParagraph` with a real model against a made-up library of 32
+  notes and 16 paragraphs, and scores whether the right note came back,
+  how much unrelated material came with it, and whether the rewrite used
+  the right fact. `--release` checks the result against the bars in
+  `RELEASING.md` (a new step there and in the release checklist) and exits
+  1 on a miss. It needs a model, so pytest and CI do not run it. The README
+  has the figures for this release under "How well the lookup works".
 - A value from a pipeline is annotated where the newest mypy the `dev`
   extra allows (2.5) reports it as untyped.
 
