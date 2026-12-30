@@ -404,7 +404,7 @@ Figures for 1.2.0, five rounds of the 16 paragraphs unless noted:
 | | Right note, with the fact | Nothing returned for an uncovered paragraph | Rewrites correct | Unrelated passages per lookup | Seconds per lookup |
 |---|---|---|---|---|---|
 | Search the library (one round) | 14 of 14 | 0 of 2 | 8 of 8 | 3.2 | under 0.1 |
-| Agent, `gpt-oss:120b-cloud` | 70 of 70 | 10 of 10 | 40 of 40 | 0.0 | 4.2 |
+| Agent, `gpt-oss:120b-cloud` | 70 of 70 | 9 of 10 | 40 of 40 | 0.1 | 4.3 |
 | Agent, `gpt-oss` (20B, local) | 70 of 70 | 9 of 10 | 39 of 40 | 0.1 | 34.6 |
 
 What that means in use:
