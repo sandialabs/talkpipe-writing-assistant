@@ -327,7 +327,9 @@ def suggest_paragraph(
         logger.debug("suggestParagraph prompt (%s):\n%s", mode, prompt)
         reply = ask(prompt)
         # A non-string reply is passed on untouched (pinned by tests).
-        suggestion = reply.strip() if isinstance(reply, str) else reply
+        # the declaration says text: a model that answers with anything else
+        # is given as text and not passed on as it came
+        suggestion = reply.strip() if isinstance(reply, str) else str(reply)
         if set_as:
             assign_property(item, set_as, suggestion)
             yield item

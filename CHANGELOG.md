@@ -85,14 +85,12 @@ release are grouped by kind rather than listed in the order they landed.
 
 ### Dependencies
 
-- New dependency `talkpipe-vault` (1.3.0 or later), which brings
+- New dependency `talkpipe-vault` (1.4.0 or later), which brings
   `talkpipe-agents`.
-- TalkPipe 1.5.0b2 or later is required, for the declarations the two
-  segments make. That is a pre-release, so this version can only be
-  released as a pre-release until TalkPipe 1.5.0 is final. The dependency
-  is now `talkpipe[libraries]`, which is everything but the Composer's Qt;
-  talkpipe-vault 1.3.0 still asks for `talkpipe[all]`, so Qt is installed
-  until the vault's next release.
+- TalkPipe 1.5.0 or later is required, for the declarations the segments
+  make. The dependency is now `talkpipe[libraries]`, which is everything
+  but the Composer's Qt; talkpipe-vault 1.4.0 asks for the same, so Qt is
+  no longer installed with the assistant.
 - `safety` and the floors that existed only for it (Authlib, joserfc, nltk)
   are no longer in the `dev` and `security` extras: every safety release
   requires `filelock<4.0`, below the 4.2.1 that talkpipe-vault requires, so

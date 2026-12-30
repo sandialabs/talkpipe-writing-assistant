@@ -41,11 +41,12 @@ dependencies = [
     # what places findReferences and formatReferences in the Composer.
     # `libraries` is everything but the Composer's Qt, which a server does
     # not need.
-    "talkpipe[libraries]>=1.5.0b2",
+    "talkpipe[libraries]>=1.5.0",
     # The reference library: a folder indexed and searched with the vault's
     # folder mode (indexFolder, vaultSearch, vaultAgentSearch). It brings
     # talkpipe-agents, which runs the agent that researches the library.
-    "talkpipe-vault>=1.3.0",
+    # 1.4.0 is the first that asks for talkpipe[libraries], so no Qt.
+    "talkpipe-vault>=1.4.0",
     "fastapi[standard]>=0.133.0",  # >=0.133 drops starlette<1 so Starlette 1.x can be required below
     "starlette>=1.3.1",  # security floor
     "uvicorn>=0.24.0",

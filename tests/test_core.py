@@ -101,10 +101,11 @@ def test_new_paragraph_string_result(mock_llm):
 
 @patch(LLM)
 def test_new_paragraph_non_string_result(mock_llm):
-    """Test new_paragraph when LLM returns a non-string result."""
+    """A reply that is not text is given as text, which is what
+    suggestParagraph declares it emits."""
     non_string_result = {"generated": "text"}
     _model(mock_llm, non_string_result)
-    assert new_paragraph("Test text", Metadata()) == non_string_result
+    assert new_paragraph("Test text", Metadata()) == str(non_string_result)
 
 
 @patch(LLM)
